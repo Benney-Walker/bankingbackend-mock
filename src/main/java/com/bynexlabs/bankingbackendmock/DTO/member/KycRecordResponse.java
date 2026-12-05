@@ -1,0 +1,37 @@
+package com.bynexlabs.bankingbackendmock.DTO.member;
+
+import com.bynexlabs.bankingbackendmock.enums.KycDocumentType;
+import com.bynexlabs.bankingbackendmock.enums.KycStatus;
+import com.bynexlabs.bankingbackendmock.enums.VerificationMethod;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+/**
+ * A KYC record as shown to reviewers. The document image itself is fetched separately
+ * (GET /api/member/v1/kyc-document/{memberId}); its storage key is never exposed.
+ */
+@Data
+@Builder
+@AllArgsConstructor
+@NoArgsConstructor
+public class KycRecordResponse {
+
+    private UUID memberId;
+    private String firstName;
+    private String lastName;
+    private KycDocumentType documentType;
+    private String idNumber;
+    private KycStatus status;
+    // Why the record is in MANUAL_REVIEW (automated check) or REJECTED (administrator).
+    private String reason;
+    private VerificationMethod verificationMethod;
+    private String reviewedByStaffId;
+    private String registeredByStaffId;
+    private LocalDateTime submittedAt;
+    private LocalDateTime verifiedAt;
+}
