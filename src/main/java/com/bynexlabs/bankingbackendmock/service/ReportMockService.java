@@ -9,11 +9,12 @@ import com.bynexlabs.bankingbackendmock.DTO.report.LoanPortfolioRow;
 import com.bynexlabs.bankingbackendmock.DTO.report.TransactionReport;
 import com.bynexlabs.bankingbackendmock.DTO.report.TransactionReportRow;
 import com.bynexlabs.bankingbackendmock.DTO.report.TransactionTypeTotal;
-import com.bynexlabs.bankingbackendmock.enums.LoanAccountStatus;
-import com.bynexlabs.bankingbackendmock.enums.ScheduleStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionChannel;
-import com.bynexlabs.bankingbackendmock.enums.TransactionStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionType;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.LoanAccountStatus;
+import com.bynexlabs.bankingbackendmock.constant.ScheduleStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionChannel;
+import com.bynexlabs.bankingbackendmock.constant.TransactionStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionType;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 import com.bynexlabs.bankingbackendmock.exception.ForbiddenException;
 import com.bynexlabs.bankingbackendmock.exception.ResourceNotFoundException;
@@ -42,7 +43,7 @@ import java.util.stream.Collectors;
 
 /**
  * The three office reports (owner decisions 2026-11-24): completed transactions, collectors'
- * collections and the loan portfolio. Administrators see every branch or one; agents only their
+ * collections and the loan portfolio. Managers see every branch or one; agents only their
  * own. A transaction belongs to its member's branch; a cash handover to its collector's branch.
  */
 @Service
@@ -124,19 +125,19 @@ public class ReportMockService {
         });
     }
 
-    // Administrators: every branch, or the one asked for. Agents: their own branch only.
+    // Managers: every branch, or the one asked for. Agents: their own branch only.
     private UUID scope(UUID branchId, StaffRecord viewer, boolean viewerIsAdmin) {
         if (viewerIsAdmin) {
             if (branchId != null && store.findBranch(branchId).isEmpty()) {
-                throw new ResourceNotFoundException("Branch not found");
+                throw new ResourceNotFoundException(ErrorCode.BRANCH_NOT_FOUND, "Branch not found");
             }
             return branchId;
         }
         if (viewer.getBranchId() == null) {
-            throw new ForbiddenException("Your account has no branch");
+            throw new ForbiddenException(ErrorCode.NO_BRANCH_ASSIGNED, "Your account has no branch");
         }
         if (branchId != null && !branchId.equals(viewer.getBranchId())) {
-            throw new ForbiddenException("Agents can only see their own branch's reports");
+            throw new ForbiddenException(ErrorCode.OTHER_BRANCH_NOT_ALLOWED, "Agents can only see their own branch's reports");
         }
         return viewer.getBranchId();
     }
@@ -195,10 +196,10 @@ public class ReportMockService {
 
     private static void requireRange(LocalDate from, LocalDate to) {
         if (from == null || to == null) {
-            throw new BadRequestException("from and to dates are required");
+            throw new BadRequestException(ErrorCode.DATE_RANGE_REQUIRED, "from and to dates are required");
         }
         if (from.isAfter(to)) {
-            throw new BadRequestException("from can't be after to");
+            throw new BadRequestException(ErrorCode.DATE_RANGE_INVALID, "from can't be after to");
         }
     }
 

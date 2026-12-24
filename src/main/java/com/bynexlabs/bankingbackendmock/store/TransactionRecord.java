@@ -1,8 +1,8 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.TransactionChannel;
-import com.bynexlabs.bankingbackendmock.enums.TransactionStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionType;
+import com.bynexlabs.bankingbackendmock.constant.TransactionChannel;
+import com.bynexlabs.bankingbackendmock.constant.TransactionStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

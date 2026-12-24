@@ -1,27 +1,25 @@
 package com.bynexlabs.bankingbackendmock.store;
 
 import com.bynexlabs.bankingbackendmock.config.MockProperties;
-import com.bynexlabs.bankingbackendmock.enums.AccountStatus;
-import com.bynexlabs.bankingbackendmock.enums.AccountType;
-import com.bynexlabs.bankingbackendmock.enums.ApplicationStatus;
-import com.bynexlabs.bankingbackendmock.enums.AuditAction;
-import com.bynexlabs.bankingbackendmock.enums.AuditTargetType;
-import com.bynexlabs.bankingbackendmock.enums.CollectorSubmissionStatus;
-import com.bynexlabs.bankingbackendmock.enums.KycDocumentType;
-import com.bynexlabs.bankingbackendmock.enums.KycStatus;
-import com.bynexlabs.bankingbackendmock.enums.LoanAccountStatus;
-import com.bynexlabs.bankingbackendmock.enums.LoanFeeType;
-import com.bynexlabs.bankingbackendmock.enums.LocationTrigger;
-import com.bynexlabs.bankingbackendmock.enums.MemberUpdateStatus;
-import com.bynexlabs.bankingbackendmock.enums.MembershipStatus;
-import com.bynexlabs.bankingbackendmock.enums.Roles;
-import com.bynexlabs.bankingbackendmock.enums.ScheduleStatus;
-import com.bynexlabs.bankingbackendmock.enums.StaffStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionChannel;
-import com.bynexlabs.bankingbackendmock.enums.TransactionStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionType;
-import com.bynexlabs.bankingbackendmock.enums.VerificationMethod;
-import com.bynexlabs.bankingbackendmock.enums.WithdrawalFeeType;
+import com.bynexlabs.bankingbackendmock.constant.AccountStatus;
+import com.bynexlabs.bankingbackendmock.constant.AccountType;
+import com.bynexlabs.bankingbackendmock.constant.ApplicationStatus;
+import com.bynexlabs.bankingbackendmock.constant.AuditAction;
+import com.bynexlabs.bankingbackendmock.constant.AuditTargetType;
+import com.bynexlabs.bankingbackendmock.constant.CollectorSubmissionStatus;
+import com.bynexlabs.bankingbackendmock.constant.FeeType;
+import com.bynexlabs.bankingbackendmock.constant.KycDocumentType;
+import com.bynexlabs.bankingbackendmock.constant.KycStatus;
+import com.bynexlabs.bankingbackendmock.constant.LoanAccountStatus;
+import com.bynexlabs.bankingbackendmock.constant.LocationTrigger;
+import com.bynexlabs.bankingbackendmock.constant.MembershipStatus;
+import com.bynexlabs.bankingbackendmock.constant.Roles;
+import com.bynexlabs.bankingbackendmock.constant.ScheduleStatus;
+import com.bynexlabs.bankingbackendmock.constant.StaffStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionChannel;
+import com.bynexlabs.bankingbackendmock.constant.TransactionStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionType;
+import com.bynexlabs.bankingbackendmock.constant.VerificationMethod;
 import com.bynexlabs.bankingbackendmock.util.LoanMath;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +36,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -58,6 +57,9 @@ public class MockDataSeeder {
     public static final String TAKORADI_AGENT_ID = "900104";
     public static final String TAKORADI_COLLECTOR_ID = "900105";
     public static final String INACTIVE_COLLECTOR_ID = "900106";
+
+    // bankingbackend stores staff names in capitals and a missing middle name as one space.
+    private static final String NO_MIDDLE_NAME = " ";
 
     private static final BigDecimal FIRST_DEPOSIT_SHARES = new BigDecimal("50.00");
     private static final BigDecimal WITHDRAWAL_FEE = new BigDecimal("2.00");
@@ -112,7 +114,7 @@ public class MockDataSeeder {
                 .withdrawalMinBalance(new BigDecimal("20.00"))
                 .withdrawalDailyLimit(new BigDecimal("10000.00"))
                 .withdrawalFeeEnabled(true)
-                .withdrawalFeeType(WithdrawalFeeType.FLAT)
+                .withdrawalFeeType(FeeType.FLAT)
                 .withdrawalFeeValue(WITHDRAWAL_FEE)
                 .loanMinMembershipMonths(3)
                 .build();
@@ -120,14 +122,14 @@ public class MockDataSeeder {
 
     private void seedBranches(LocalDateTime now) {
         LocalDateTime opened = now.minusYears(1);
-        store.getBranches().put(TARKWA_BRANCH_ID, BranchRecord.builder().id(TARKWA_BRANCH_ID).name("Tarkwa")
+        store.getBranches().put(TARKWA_BRANCH_ID, BranchRecord.builder().id(TARKWA_BRANCH_ID).name("TARKWA")
                 .location("Tarkwa, Western Region").main(true).createdAt(opened).build());
-        store.getBranches().put(TAKORADI_BRANCH_ID, BranchRecord.builder().id(TAKORADI_BRANCH_ID).name("Takoradi")
+        store.getBranches().put(TAKORADI_BRANCH_ID, BranchRecord.builder().id(TAKORADI_BRANCH_ID).name("TAKORADI")
                 .location("Takoradi, Western Region").main(false).createdAt(opened).build());
     }
 
     private void seedStaff(LocalDateTime now) {
-        addStaff("Ama", "Serwaa", "Mensah", Roles.ADMINISTRATOR, TARKWA_BRANCH_ID, StaffStatus.ACTIVE, now);
+        addStaff("Ama", "Serwaa", "Mensah", Roles.MANAGER, TARKWA_BRANCH_ID, StaffStatus.ACTIVE, now);
         addStaff("Kwame", null, "Boateng", Roles.AGENT, TARKWA_BRANCH_ID, StaffStatus.ACTIVE, now);
         addStaff("Kofi", null, "Asante", Roles.COLLECTOR, TARKWA_BRANCH_ID, StaffStatus.ACTIVE, now);
         addStaff("Yaw", null, "Darko", Roles.COLLECTOR, TARKWA_BRANCH_ID, StaffStatus.ACTIVE, now);
@@ -143,12 +145,12 @@ public class MockDataSeeder {
         LocalDateTime created = now.minusMonths(10).plusDays(number);
         store.getStaff().put(staffId, StaffRecord.builder()
                 .staffId(staffId)
-                .firstName(firstName)
-                .middleName(middleName)
-                .lastName(lastName)
+                .firstName(firstName.toUpperCase(Locale.ROOT))
+                .middleName(middleName == null ? NO_MIDDLE_NAME : middleName.toUpperCase(Locale.ROOT))
+                .lastName(lastName.toUpperCase(Locale.ROOT))
                 .dateOfBirth(LocalDate.of(1985 + number, number, 10 + number))
                 .phoneNumber(String.format("020%07d", 5000000 + number))
-                .email(firstName.toLowerCase() + "." + lastName.toLowerCase() + "@penco.test")
+                .email(firstName.toLowerCase(Locale.ROOT) + "." + lastName.toLowerCase(Locale.ROOT) + "@penco.test")
                 .residentialAddress("Staff quarters " + number + ", " + store.branchName(branchId))
                 .branchId(branchId)
                 .roles(new ArrayList<>(List.of(role)))
@@ -440,11 +442,11 @@ public class MockDataSeeder {
     }
 
     private void seedLoans(LocalDateTime now) {
-        LoanProductRecord starter = addProduct("Susu Starter Loan", "12.00", "500.00", "5000.00", 12, LoanFeeType.FLAT,
+        LoanProductRecord starter = addProduct("Susu Starter Loan", "12.00", "500.00", "5000.00", 12, FeeType.FLAT,
                 "20.00", 1, true, now);
         LoanProductRecord business = addProduct("Business Growth Loan", "18.00", "2000.00", "20000.00", 24,
-                LoanFeeType.PERCENTAGE, "2.00", 2, true, now);
-        addProduct("Festive Season Loan", "10.00", "200.00", "2000.00", 6, LoanFeeType.FLAT, "0.00", 0, false, now);
+                FeeType.PERCENTAGE, "2.00", 2, true, now);
+        addProduct("Festive Season Loan", "10.00", "200.00", "2000.00", 6, FeeType.FLAT, "0.00", 0, false, now);
         seedActiveLoan(starter, tarkwaFunded.get(0), tarkwaFunded.get(2), now);
         LoanApplicationRecord pending = application(tarkwaFunded.get(1), starter, "1000.00", 6, now.minusDays(2),
                 List.of(tarkwaFunded.get(3).getId()));
@@ -457,7 +459,7 @@ public class MockDataSeeder {
         rejected.setReviewedAt(now.minusDays(8));
     }
 
-    private LoanProductRecord addProduct(String name, String rate, String min, String max, int maxTerm, LoanFeeType feeType,
+    private LoanProductRecord addProduct(String name, String rate, String min, String max, int maxTerm, FeeType feeType,
                                          String fee, int guarantors, boolean active, LocalDateTime now) {
         LoanProductRecord product = LoanProductRecord.builder()
                 .id(store.nextLoanProductId())
@@ -569,7 +571,7 @@ public class MockDataSeeder {
         MemberUpdateProposalRecord proposal = MemberUpdateProposalRecord.builder()
                 .id(fixedId("update-request-1"))
                 .memberId(member.getId())
-                .status(MemberUpdateStatus.PENDING)
+                .status(ApplicationStatus.PENDING)
                 .phoneNumber("0249990001")
                 .residentialAddress(member.getResidentialAddress())
                 .occupation("Shop owner")

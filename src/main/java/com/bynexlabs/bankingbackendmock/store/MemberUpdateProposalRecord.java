@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.MemberUpdateStatus;
+import com.bynexlabs.bankingbackendmock.constant.ApplicationStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -18,7 +18,7 @@ public class MemberUpdateProposalRecord {
 
     private UUID id;
     private UUID memberId;
-    private MemberUpdateStatus status;
+    private ApplicationStatus status;
     private String phoneNumber;
     private String residentialAddress;
     private String occupation;

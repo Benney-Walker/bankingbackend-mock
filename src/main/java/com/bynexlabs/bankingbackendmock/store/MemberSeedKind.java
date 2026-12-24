@@ -8,7 +8,7 @@ public enum MemberSeedKind {
     NO_FIRST_DEPOSIT,
     /** Active, savings account frozen: payments to it get 409 "is not active". */
     FROZEN_SAVINGS,
-    /** Pending, KYC waiting for manual review: an administrator can approve it. */
+    /** Pending, KYC waiting for manual review: a manager can approve it. */
     PENDING_REVIEW,
     /** Pending, KYC rejected: the registering staff member can upload again. */
     PENDING_REJECTED,

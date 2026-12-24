@@ -1,7 +1,8 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.Roles;
-import com.bynexlabs.bankingbackendmock.enums.StaffStatus;
+import com.bynexlabs.bankingbackendmock.constant.Gender;
+import com.bynexlabs.bankingbackendmock.constant.Roles;
+import com.bynexlabs.bankingbackendmock.constant.StaffStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -28,6 +29,7 @@ public class StaffRecord {
     private String phoneNumber;
     private String email;
     private String residentialAddress;
+    private Gender gender;
     private UUID branchId;
     @Builder.Default
     private List<Roles> roles = new ArrayList<>();

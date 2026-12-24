@@ -1,13 +1,15 @@
 package com.bynexlabs.bankingbackendmock.controller;
 
+import com.bynexlabs.bankingbackendmock.DTO.CreationResult;
 import com.bynexlabs.bankingbackendmock.DTO.common.PageResponse;
+import com.bynexlabs.bankingbackendmock.DTO.member.KycRecordResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberDetails;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberProfileResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberSummaryResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberUpdateProposalResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberUpdateRequest;
-import com.bynexlabs.bankingbackendmock.enums.MembershipStatus;
-import com.bynexlabs.bankingbackendmock.enums.Roles;
+import com.bynexlabs.bankingbackendmock.constant.MembershipStatus;
+import com.bynexlabs.bankingbackendmock.constant.Roles;
 import com.bynexlabs.bankingbackendmock.security.AuthenticatedStaffProvider;
 import com.bynexlabs.bankingbackendmock.service.KycDocument;
 import com.bynexlabs.bankingbackendmock.service.KycMockService;
@@ -28,13 +30,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.Map;
 import java.util.UUID;
 
-/** Members for administrators and agents, as bankingbackend's MemberController. */
 @RequiredArgsConstructor
 @RestController
-@RequestMapping("/api/member")
+@RequestMapping("/api/v1")
 public class MemberController {
 
     private final MemberMockService memberService;
@@ -42,63 +42,68 @@ public class MemberController {
     private final KycMockService kycService;
     private final AuthenticatedStaffProvider staffProvider;
 
-    @GetMapping("/v1/search-members")
+    /** Any branch, by part of a name or phone, or an exact account number; agents don't see another branch's phone. */
+    @GetMapping("/members/search")
     public PageResponse<MemberSummaryResponse> searchMembers(@RequestParam(required = false) String query,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "20") int size) {
         return memberService.searchMembers(query, page, size, staffProvider.getStaff(),
-                staffProvider.hasRole(Roles.ADMINISTRATOR));
+                staffProvider.hasRole(Roles.MANAGER));
     }
 
-    @GetMapping("/v1/members")
+    @GetMapping("/members")
     public PageResponse<MemberSummaryResponse> listMembers(@RequestParam(required = false) MembershipStatus status,
                                                            @RequestParam(required = false) UUID branchId,
                                                            @RequestParam(defaultValue = "0") int page,
                                                            @RequestParam(defaultValue = "20") int size) {
         return memberService.listMembers(status, branchId, page, size, staffProvider.getStaff(),
-                staffProvider.hasRole(Roles.ADMINISTRATOR));
+                staffProvider.hasRole(Roles.MANAGER));
     }
 
-    @PostMapping("/v1/update-requests/{memberId}")
-    public MemberUpdateProposalResponse proposeMemberUpdate(@PathVariable UUID memberId,
-                                                            @Valid @RequestBody MemberUpdateRequest request) {
-        return memberUpdateService.propose(memberId, request, staffProvider.getStaff());
+    @PostMapping("/members/{memberId}/update-requests")
+    public ResponseEntity<MemberUpdateProposalResponse> proposeMemberUpdate(@PathVariable UUID memberId,
+                                                                            @Valid @RequestBody MemberUpdateRequest request) {
+        MemberUpdateProposalResponse proposal = memberUpdateService.propose(memberId, request, staffProvider.getStaff());
+        return CreationResult.created(proposal)
+                .toResponse("/api/v1/member-update-requests/{requestId}", proposal.requestId());
     }
 
-    @GetMapping("/v1/update-requests/mine")
+    @GetMapping("/staff/me/member-update-requests")
     public PageResponse<MemberUpdateProposalResponse> myMemberUpdates(@RequestParam(defaultValue = "0") int page,
                                                                      @RequestParam(defaultValue = "20") int size) {
         return memberUpdateService.mine(staffProvider.getStaff(), page, size);
     }
 
-    @GetMapping("/v1/member-details/{memberId}")
+    @GetMapping("/members/{memberId}")
     public MemberProfileResponse getMember(@PathVariable UUID memberId) {
         return memberService.getMemberProfile(memberId);
     }
 
-    /** bankingbackend answers {"status": "success", "Id": <member ID>}. */
-    @PostMapping("/v1/add-member")
-    public ResponseEntity<Map<String, Object>> addNewMember(@Valid @RequestBody MemberDetails memberDetails) {
-        UUID memberId = memberService.registerNewMember(memberDetails, staffProvider.getStaff());
-        return ResponseEntity.ok(Map.of("status", "success", "Id", memberId));
+    /** 201 with the new member, whose accounts list is empty, as in bankingbackend. */
+    @PostMapping("/members")
+    public ResponseEntity<MemberProfileResponse> addNewMember(@Valid @RequestBody MemberDetails memberDetails) {
+        MemberProfileResponse member = memberService.registerNewMember(memberDetails, staffProvider.getStaff());
+        return CreationResult.created(member).toResponse("/api/v1/members/{memberId}", member.getMemberId());
     }
 
-    @PostMapping(value = "v1/kyc-document-upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Map<String, String>> submitKyc(@RequestParam("memberId") UUID memberId,
-                                                         @RequestParam("documentType") String documentType,
-                                                         @RequestParam("idNumber") String idNumber,
-                                                         @RequestParam("file") MultipartFile file) {
-        kycService.submitKyc(memberId, documentType, idNumber, file, staffProvider.getStaff());
-        return ResponseEntity.ok(Map.of("status", "success", "message", "reviewing Kyc information"));
+    /** 201 with the KYC record; its Location is the document image, as in bankingbackend. */
+    @PostMapping(value = "/members/{memberId}/kyc-document", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<KycRecordResponse> submitKyc(@PathVariable UUID memberId,
+                                                       @RequestParam("documentType") String documentType,
+                                                       @RequestParam("idNumber") String idNumber,
+                                                       @RequestParam("file") MultipartFile file) {
+        KycRecordResponse kyc = kycService.submitKyc(memberId, documentType, idNumber, file, staffProvider.getStaff());
+        return CreationResult.created(kyc).toResponse("/api/v1/members/{memberId}/kyc-document", memberId);
     }
 
-    @GetMapping("/v1/kyc-document/{memberId}")
+    @GetMapping("/members/{memberId}/kyc-document")
     public ResponseEntity<byte[]> getKycDocument(@PathVariable UUID memberId) {
         KycDocument document = kycService.document(memberId, staffProvider.getStaffId(),
-                staffProvider.hasRole(Roles.ADMINISTRATOR));
+                staffProvider.hasRole(Roles.MANAGER));
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(document.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                // Identity documents must not be kept in browser or proxy caches.
                 .cacheControl(CacheControl.noStore())
                 .body(document.content());
     }

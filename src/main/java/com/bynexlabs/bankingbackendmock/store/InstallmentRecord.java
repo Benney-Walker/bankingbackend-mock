@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.ScheduleStatus;
+import com.bynexlabs.bankingbackendmock.constant.ScheduleStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

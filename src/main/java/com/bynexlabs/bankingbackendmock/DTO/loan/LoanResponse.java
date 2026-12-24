@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.DTO.loan;
 
-import com.bynexlabs.bankingbackendmock.enums.LoanAccountStatus;
+import com.bynexlabs.bankingbackendmock.constant.LoanAccountStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

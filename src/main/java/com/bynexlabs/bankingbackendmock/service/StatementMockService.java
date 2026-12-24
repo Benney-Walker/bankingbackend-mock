@@ -3,9 +3,10 @@ package com.bynexlabs.bankingbackendmock.service;
 import com.bynexlabs.bankingbackendmock.DTO.statement.AccountStatement;
 import com.bynexlabs.bankingbackendmock.DTO.statement.StatementLine;
 import com.bynexlabs.bankingbackendmock.config.MockProperties;
-import com.bynexlabs.bankingbackendmock.enums.AuditAction;
-import com.bynexlabs.bankingbackendmock.enums.AuditTargetType;
-import com.bynexlabs.bankingbackendmock.enums.TransactionChannel;
+import com.bynexlabs.bankingbackendmock.constant.AuditAction;
+import com.bynexlabs.bankingbackendmock.constant.AuditTargetType;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.TransactionChannel;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 import com.bynexlabs.bankingbackendmock.exception.ForbiddenException;
 import com.bynexlabs.bankingbackendmock.exception.ResourceNotFoundException;
@@ -55,20 +56,20 @@ public class StatementMockService {
     AccountStatement statement(String accountNumber, LocalDate from, LocalDate to, StaffRecord viewer,
                                boolean viewerIsAdmin) {
         if (from == null || to == null) {
-            throw new BadRequestException("from and to dates are required");
+            throw new BadRequestException(ErrorCode.DATE_RANGE_REQUIRED, "from and to dates are required");
         }
         if (from.isAfter(to)) {
-            throw new BadRequestException("from can't be after to");
+            throw new BadRequestException(ErrorCode.DATE_RANGE_INVALID, "from can't be after to");
         }
         if (accountNumber == null || accountNumber.isBlank()) {
-            throw new BadRequestException("Account number is required");
+            throw new BadRequestException(ErrorCode.ACCOUNT_NUMBER_REQUIRED, "Account number is required");
         }
         return store.locked(() -> {
             AccountRecord account = store.findAccount(accountNumber)
-                    .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.ACCOUNT_NOT_FOUND, "Account not found"));
             MemberRecord member = store.memberOf(account);
             if (!viewerIsAdmin && !Objects.equals(member.getBranchId(), viewer.getBranchId())) {
-                throw new ForbiddenException("This member is from another branch");
+                throw new ForbiddenException(ErrorCode.MEMBER_NOT_IN_YOUR_BRANCH, "This member is from another branch");
             }
             AccountStatement statement = build(account, member, from, to);
             auditService.record(viewer.getStaffId(), AuditAction.ACCOUNT_STATEMENT_GENERATED, AuditTargetType.ACCOUNT,

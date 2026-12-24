@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.CollectorSubmissionStatus;
+import com.bynexlabs.bankingbackendmock.constant.CollectorSubmissionStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

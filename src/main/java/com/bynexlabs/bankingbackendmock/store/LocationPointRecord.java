@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.LocationTrigger;
+import com.bynexlabs.bankingbackendmock.constant.LocationTrigger;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

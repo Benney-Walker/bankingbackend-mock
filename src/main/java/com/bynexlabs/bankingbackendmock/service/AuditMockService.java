@@ -2,12 +2,14 @@ package com.bynexlabs.bankingbackendmock.service;
 
 import com.bynexlabs.bankingbackendmock.DTO.audit.AuditLogEntryResponse;
 import com.bynexlabs.bankingbackendmock.DTO.common.PageResponse;
-import com.bynexlabs.bankingbackendmock.enums.AuditAction;
-import com.bynexlabs.bankingbackendmock.enums.AuditTargetType;
+import com.bynexlabs.bankingbackendmock.constant.AuditAction;
+import com.bynexlabs.bankingbackendmock.constant.AuditTargetType;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 import com.bynexlabs.bankingbackendmock.store.AuditRecord;
 import com.bynexlabs.bankingbackendmock.store.MockDataStore;
 import com.bynexlabs.bankingbackendmock.util.Paging;
+import com.bynexlabs.bankingbackendmock.util.RequestChecks;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -16,7 +18,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 
-/** The audit log, kept in memory: written by the other services, read by administrators. */
+/** The audit log, kept in memory: written by the other services, read by managers. */
 @Service
 @RequiredArgsConstructor
 public class AuditMockService {
@@ -39,15 +41,12 @@ public class AuditMockService {
                 .build());
     }
 
-    /** GET /api/admin/v1/audit-log: newest first, every filter optional. */
+    /** GET /api/v1/audit-log-entries: newest first, every filter optional. */
     public PageResponse<AuditLogEntryResponse> search(Instant from, Instant to, String actorStaffId, AuditAction action,
                                                       AuditTargetType targetType, String targetId, int page, int size) {
-        String pageProblem = Paging.problemWith(page, size);
-        if (pageProblem != null) {
-            throw new BadRequestException(pageProblem);
-        }
+        RequestChecks.requireValidPage(page, size);
         if (from != null && to != null && from.isAfter(to)) {
-            throw new BadRequestException("from can't be after to");
+            throw new BadRequestException(ErrorCode.DATE_RANGE_INVALID, "from can't be after to");
         }
         return store.locked(() -> {
             List<AuditLogEntryResponse> matches = store.getAuditLog().stream()

@@ -1,0 +1,63 @@
+# Compiles and runs every test on each push, then starts the packaged mock and checks that it
+# answers, so a branch is known to build and start before it's merged. The mock needs no database
+# or queue; every value it uses is a test value from application.properties.
+name: Build and test
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      # The Maven the wrapper downloads, kept between runs: its download fails now and then.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
+      - name: Get Maven
+        run: |
+          chmod +x mvnw
+          for attempt in 1 2 3; do
+            ./mvnw -B -q -v && exit 0
+            echo "Maven download failed (attempt $attempt); retrying"
+            sleep 15
+          done
+          exit 1
+
+      - name: Run the tests and build the jar
+        run: ./mvnw -B package
+
+      # Starts the jar as Ben would run it and signs in as the seeded manager (900100).
+      - name: Start the mock and sign in
+        run: |
+          java -jar target/bankingbackend-mock-*.jar --server.port=8090 > mock.log 2>&1 &
+          for second in $(seq 1 60); do
+            curl -sf http://localhost:8090/actuator/health > /dev/null && break
+            sleep 1
+          done
+          curl -sf http://localhost:8090/actuator/health
+          echo
+          status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+            -d '{"staffId":"900100","password":"Password@123"}' http://localhost:8090/api/v1/auth/staff/login)
+          echo "Sign-in answered $status"
+          test "$status" = 200
+
+      - name: Show the mock's log
+        if: always()
+        run: cat mock.log || true

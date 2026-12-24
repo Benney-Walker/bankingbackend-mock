@@ -6,17 +6,18 @@ import com.bynexlabs.bankingbackendmock.DTO.loan.LoanApplicationResponse;
 import com.bynexlabs.bankingbackendmock.DTO.loan.LoanProductRequest;
 import com.bynexlabs.bankingbackendmock.DTO.loan.LoanProductResponse;
 import com.bynexlabs.bankingbackendmock.DTO.loan.LoanResponse;
-import com.bynexlabs.bankingbackendmock.enums.AccountStatus;
-import com.bynexlabs.bankingbackendmock.enums.AccountType;
-import com.bynexlabs.bankingbackendmock.enums.ApplicationStatus;
-import com.bynexlabs.bankingbackendmock.enums.AuditAction;
-import com.bynexlabs.bankingbackendmock.enums.AuditTargetType;
-import com.bynexlabs.bankingbackendmock.enums.LoanAccountStatus;
-import com.bynexlabs.bankingbackendmock.enums.LoanFeeType;
-import com.bynexlabs.bankingbackendmock.enums.MembershipStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionChannel;
-import com.bynexlabs.bankingbackendmock.enums.TransactionStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionType;
+import com.bynexlabs.bankingbackendmock.constant.AccountStatus;
+import com.bynexlabs.bankingbackendmock.constant.AccountType;
+import com.bynexlabs.bankingbackendmock.constant.ApplicationStatus;
+import com.bynexlabs.bankingbackendmock.constant.AuditAction;
+import com.bynexlabs.bankingbackendmock.constant.AuditTargetType;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.FeeType;
+import com.bynexlabs.bankingbackendmock.constant.LoanAccountStatus;
+import com.bynexlabs.bankingbackendmock.constant.MembershipStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionChannel;
+import com.bynexlabs.bankingbackendmock.constant.TransactionStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionType;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 import com.bynexlabs.bankingbackendmock.exception.ConflictException;
 import com.bynexlabs.bankingbackendmock.exception.ResourceNotFoundException;
@@ -47,6 +48,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -68,13 +70,22 @@ public class LoanMockService {
     private final AuditMockService auditService;
     private final Clock clock;
 
-    /** Administrators see every product; agents only those on offer. By name. */
+    /** Managers see every product; agents only those on offer. By name. */
     public List<LoanProductResponse> products(boolean includeInactive) {
         return store.locked(() -> store.getLoanProducts().values().stream()
                 .filter(product -> includeInactive || product.isActive())
                 .sorted(Comparator.comparing(LoanProductRecord::getName))
                 .map(mapper::loanProduct)
                 .toList());
+    }
+
+    /** GET /api/v1/loan-products/{productId}: agents get 404 for a product that isn't on offer. */
+    public LoanProductResponse product(Integer productId, boolean includeInactive) {
+        return store.locked(() -> Optional.ofNullable(store.getLoanProducts().get(productId))
+                .filter(product -> includeInactive || product.isActive())
+                .map(mapper::loanProduct)
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.LOAN_PRODUCT_NOT_FOUND,
+                        "Loan product not found")));
     }
 
     public LoanProductResponse createProduct(LoanProductRequest request, String adminStaffId) {
@@ -110,14 +121,14 @@ public class LoanMockService {
             requireOffered(product);
             requireWithinProduct(product, amount, request.getTermMonths());
             MemberRecord member = store.findMember(request.getMemberId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Member not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.MEMBER_NOT_FOUND, "Member not found"));
             requireEligible(member);
             repaymentAccount(member);
             boolean waiting = store.getLoanApplications().values().stream()
                     .anyMatch(application -> application.getMemberId().equals(member.getId())
                             && application.getStatus() == ApplicationStatus.PENDING);
             if (waiting) {
-                throw new ConflictException("This member already has a loan application waiting for review");
+                throw new ConflictException(ErrorCode.LOAN_APPLICATION_PENDING, "This member already has a loan application waiting for review");
             }
             List<UUID> guarantors = requireGuarantors(request.getGuarantorMemberIds(), member, product);
             LoanApplicationRecord application = LoanApplicationRecord.builder()
@@ -163,11 +174,11 @@ public class LoanMockService {
             BigDecimal amount = approvedAmount == null
                     ? application.getRequestedAmount() : RequestChecks.requireValidAmount(approvedAmount);
             if (amount.compareTo(application.getRequestedAmount()) > 0) {
-                throw new BadRequestException("The approved amount can't be more than the GHS "
+                throw new BadRequestException(ErrorCode.APPROVED_AMOUNT_ABOVE_REQUESTED, "The approved amount can't be more than the GHS "
                         + Money.ghs(application.getRequestedAmount()) + " asked for");
             }
             if (amount.compareTo(product.getMinAmount()) < 0) {
-                throw new BadRequestException("The approved amount can't be less than the product's minimum of GHS "
+                throw new BadRequestException(ErrorCode.APPROVED_AMOUNT_BELOW_MINIMUM, "The approved amount can't be less than the product's minimum of GHS "
                         + Money.ghs(product.getMinAmount()));
             }
             MemberRecord member = store.getMembers().get(application.getMemberId());
@@ -175,7 +186,7 @@ public class LoanMockService {
             requireEligible(member);
             BigDecimal fee = LoanMath.processingFee(product.getProcessingFeeType(), product.getProcessingFeeValue(), amount);
             if (fee.compareTo(amount) >= 0) {
-                throw new ConflictException("The processing fee of GHS " + Money.ghs(fee)
+                throw new ConflictException(ErrorCode.PROCESSING_FEE_TAKES_WHOLE_LOAN, "The processing fee of GHS " + Money.ghs(fee)
                         + " would take the whole loan; approve a larger amount or change the product's fee");
             }
             LoanRecord loan = disburse(application, product, member, account, amount, fee, admin);
@@ -193,7 +204,7 @@ public class LoanMockService {
 
     public LoanApplicationResponse reject(UUID applicationId, String reason, StaffRecord admin) {
         if (reason == null || reason.isBlank()) {
-            throw new BadRequestException("A reason is required to reject an application");
+            throw new BadRequestException(ErrorCode.REJECTION_REASON_REQUIRED, "A reason is required to reject an application");
         }
         return store.locked(() -> {
             LoanApplicationRecord application = pendingApplication(applicationId);
@@ -220,7 +231,7 @@ public class LoanMockService {
         return store.locked(() -> {
             LoanRecord loan = store.getLoans().get(loanId);
             if (loan == null) {
-                throw new ResourceNotFoundException("Loan not found");
+                throw new ResourceNotFoundException(ErrorCode.LOAN_NOT_FOUND, "Loan not found");
             }
             return mapper.loan(loan, true);
         });
@@ -273,19 +284,19 @@ public class LoanMockService {
 
     private void requireEligible(MemberRecord member) {
         if (member.getStatus() != MembershipStatus.ACTIVE) {
-            throw new ConflictException("Only active members (KYC done) can get a loan; this member is " + member.getStatus());
+            throw new ConflictException(ErrorCode.MEMBER_NOT_ACTIVE, "Only active members (KYC done) can get a loan; this member is " + member.getStatus());
         }
         int months = store.getSettings().getLoanMinMembershipMonths();
         LocalDate joined = member.getCreatedAt().toLocalDate();
         LocalDate eligibleFrom = joined.plusMonths(months);
         if (eligibleFrom.isAfter(LocalDate.now(clock))) {
-            throw new ConflictException("A member needs " + months + " months of membership before a loan. This member joined on "
+            throw new ConflictException(ErrorCode.MEMBERSHIP_TOO_SHORT, "A member needs " + months + " months of membership before a loan. This member joined on "
                     + joined.format(DAY) + " and can apply from " + eligibleFrom.format(DAY));
         }
         boolean repaying = store.getLoans().values().stream()
                 .anyMatch(loan -> loan.getMemberId().equals(member.getId()) && loan.getStatus() == LoanAccountStatus.ACTIVE);
         if (repaying) {
-            throw new ConflictException("This member already has a loan being repaid; one loan at a time");
+            throw new ConflictException(ErrorCode.LOAN_ALREADY_ACTIVE, "This member already has a loan being repaid; one loan at a time");
         }
     }
 
@@ -293,9 +304,9 @@ public class LoanMockService {
         AccountRecord account = store.accountsOf(member.getId()).stream()
                 .filter(candidate -> candidate.getType() != AccountType.SHARES)
                 .findFirst()
-                .orElseThrow(() -> new ConflictException("This member has no savings or current account to pay the loan into"));
+                .orElseThrow(() -> new ConflictException(ErrorCode.NO_PAYOUT_ACCOUNT, "This member has no savings or current account to pay the loan into"));
         if (account.getStatus() != AccountStatus.ACTIVE) {
-            throw new ConflictException("The member's account " + account.getAccountNumber() + " is " + account.getStatus());
+            throw new ConflictException(ErrorCode.ACCOUNT_NOT_ACTIVE, "The member's account " + account.getAccountNumber() + " is " + account.getStatus());
         }
         return account;
     }
@@ -304,20 +315,20 @@ public class LoanMockService {
         List<UUID> requested = ids == null ? List.of() : ids;
         Set<UUID> distinct = new HashSet<>(requested);
         if (distinct.size() != requested.size()) {
-            throw new BadRequestException("The same guarantor is listed twice");
+            throw new BadRequestException(ErrorCode.GUARANTOR_LISTED_TWICE, "The same guarantor is listed twice");
         }
         if (distinct.size() != product.getGuarantorsRequired()) {
-            throw new BadRequestException(product.getName() + " needs " + product.getGuarantorsRequired()
+            throw new BadRequestException(ErrorCode.GUARANTOR_COUNT_WRONG, product.getName() + " needs " + product.getGuarantorsRequired()
                     + " guarantor(s); " + distinct.size() + " given");
         }
         if (distinct.contains(borrower.getId())) {
-            throw new BadRequestException("A member can't guarantee their own loan");
+            throw new BadRequestException(ErrorCode.SELF_GUARANTEE, "A member can't guarantee their own loan");
         }
         for (UUID id : requested) {
             MemberRecord guarantor = store.findMember(id)
-                    .orElseThrow(() -> new ResourceNotFoundException("Guarantor not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.GUARANTOR_NOT_FOUND, "Guarantor not found"));
             if (guarantor.getStatus() != MembershipStatus.ACTIVE) {
-                throw new ConflictException("Guarantor " + guarantor.fullName() + " is not an active member");
+                throw new ConflictException(ErrorCode.GUARANTOR_NOT_ACTIVE, "Guarantor " + guarantor.fullName() + " is not an active member");
             }
         }
         return requested;
@@ -325,25 +336,25 @@ public class LoanMockService {
 
     private static void requireWithinProduct(LoanProductRecord product, BigDecimal amount, Integer termMonths) {
         if (amount.compareTo(product.getMinAmount()) < 0 || amount.compareTo(product.getMaxAmount()) > 0) {
-            throw new BadRequestException("The amount must be between GHS " + Money.ghs(product.getMinAmount())
+            throw new BadRequestException(ErrorCode.LOAN_AMOUNT_OUT_OF_RANGE, "The amount must be between GHS " + Money.ghs(product.getMinAmount())
                     + " and GHS " + Money.ghs(product.getMaxAmount()) + " for " + product.getName());
         }
         if (termMonths == null || termMonths < 1 || termMonths > product.getMaxTermMonths()) {
-            throw new BadRequestException("The term must be between 1 and " + product.getMaxTermMonths() + " months for "
+            throw new BadRequestException(ErrorCode.LOAN_TERM_OUT_OF_RANGE, "The term must be between 1 and " + product.getMaxTermMonths() + " months for "
                     + product.getName());
         }
     }
 
     private static void requireOffered(LoanProductRecord product) {
         if (!product.isActive()) {
-            throw new ConflictException("The loan product " + product.getName() + " is not offered at the moment");
+            throw new ConflictException(ErrorCode.LOAN_PRODUCT_NOT_OFFERED, "The loan product " + product.getName() + " is not offered at the moment");
         }
     }
 
     private LoanProductRecord findProduct(Integer productId) {
         LoanProductRecord product = productId == null ? null : store.getLoanProducts().get(productId);
         if (product == null) {
-            throw new ResourceNotFoundException("Loan product not found");
+            throw new ResourceNotFoundException(ErrorCode.LOAN_PRODUCT_NOT_FOUND, "Loan product not found");
         }
         return product;
     }
@@ -351,7 +362,7 @@ public class LoanMockService {
     private LoanApplicationRecord findApplication(UUID applicationId) {
         LoanApplicationRecord application = store.getLoanApplications().get(applicationId);
         if (application == null) {
-            throw new ResourceNotFoundException("Loan application not found");
+            throw new ResourceNotFoundException(ErrorCode.LOAN_APPLICATION_NOT_FOUND, "Loan application not found");
         }
         return application;
     }
@@ -359,7 +370,7 @@ public class LoanMockService {
     private LoanApplicationRecord pendingApplication(UUID applicationId) {
         LoanApplicationRecord application = findApplication(applicationId);
         if (application.getStatus() != ApplicationStatus.PENDING) {
-            throw new ConflictException("This application was already "
+            throw new ConflictException(ErrorCode.APPLICATION_ALREADY_REVIEWED, "This application was already "
                     + application.getStatus().name().toLowerCase(Locale.ENGLISH));
         }
         return application;
@@ -370,7 +381,7 @@ public class LoanMockService {
                 .anyMatch(product -> !Objects.equals(product.getId(), ignoredProductId)
                         && product.getName().equalsIgnoreCase(name));
         if (taken) {
-            throw new ConflictException("A loan product called " + name + " already exists");
+            throw new ConflictException(ErrorCode.LOAN_PRODUCT_NAME_TAKEN, "A loan product called " + name + " already exists");
         }
     }
 
@@ -390,18 +401,18 @@ public class LoanMockService {
 
     private static void validateProduct(LoanProductRequest request) {
         if (request.getName() == null || request.getName().isBlank()) {
-            throw new BadRequestException("Name is required");
+            throw new BadRequestException(ErrorCode.LOAN_PRODUCT_NAME_REQUIRED, "Name is required");
         }
         if (request.getMaxAmount().compareTo(request.getMinAmount()) < 0) {
-            throw new BadRequestException("The maximum amount can't be less than the minimum amount");
+            throw new BadRequestException(ErrorCode.MAX_AMOUNT_BELOW_MIN, "The maximum amount can't be less than the minimum amount");
         }
-        if (request.getProcessingFeeType() == LoanFeeType.PERCENTAGE
+        if (request.getProcessingFeeType() == FeeType.PERCENTAGE
                 && request.getProcessingFeeValue().compareTo(HUNDRED) >= 0) {
-            throw new BadRequestException("A percentage processing fee must be below 100");
+            throw new BadRequestException(ErrorCode.PROCESSING_FEE_PERCENT_TOO_HIGH, "A percentage processing fee must be below 100");
         }
-        if (request.getProcessingFeeType() == LoanFeeType.FLAT
+        if (request.getProcessingFeeType() == FeeType.FLAT
                 && request.getProcessingFeeValue().compareTo(request.getMinAmount()) >= 0) {
-            throw new BadRequestException("A flat processing fee must be less than the minimum amount, or nothing would be paid out");
+            throw new BadRequestException(ErrorCode.FLAT_FEE_TOO_HIGH, "A flat processing fee must be less than the minimum amount, or nothing would be paid out");
         }
     }
 }

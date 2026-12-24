@@ -1,17 +1,17 @@
 package com.bynexlabs.bankingbackendmock.controller;
 
-import com.bynexlabs.bankingbackendmock.DTO.collector.ApproveSubmissionRequest;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorSubmissionResponse;
+import com.bynexlabs.bankingbackendmock.DTO.collector.SubmissionStatusRequest;
 import com.bynexlabs.bankingbackendmock.DTO.common.PageResponse;
-import com.bynexlabs.bankingbackendmock.enums.CollectorSubmissionStatus;
-import com.bynexlabs.bankingbackendmock.enums.Roles;
+import com.bynexlabs.bankingbackendmock.constant.CollectorSubmissionStatus;
+import com.bynexlabs.bankingbackendmock.constant.Roles;
 import com.bynexlabs.bankingbackendmock.security.AuthenticatedStaffProvider;
 import com.bynexlabs.bankingbackendmock.service.CollectorSubmissionMockService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -19,10 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
-/** Daily submissions for the office: list, open and approve with the cash counted. */
+/** The office's view of collectors' daily submissions. Agents see only their own branch's. */
 @RequiredArgsConstructor
 @RestController
-@RequestMapping("/api/transaction/v1/collector-submissions")
+@RequestMapping("/api/v1/collector-submissions")
 public class CollectorSubmissionController {
 
     private final CollectorSubmissionMockService submissionService;
@@ -33,22 +33,23 @@ public class CollectorSubmissionController {
             @RequestParam(defaultValue = "SUBMITTED") CollectorSubmissionStatus status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return submissionService.list(status, page, size, staffProvider.getStaff(), isAdministrator());
+        return submissionService.list(status, page, size, staffProvider.getStaff(), isManager());
     }
 
     @GetMapping("/{submissionId}")
     public CollectorSubmissionResponse get(@PathVariable UUID submissionId) {
-        return submissionService.get(submissionId, staffProvider.getStaff(), isAdministrator());
+        return submissionService.get(submissionId, staffProvider.getStaff(), isManager());
     }
 
-    @PostMapping("/{submissionId}/approve")
+    /** APPROVED (the only status that can be set) with the cash counted; a short count is 409. */
+    @PatchMapping("/{submissionId}/status")
     public CollectorSubmissionResponse approve(@PathVariable UUID submissionId,
-                                               @Valid @RequestBody ApproveSubmissionRequest request) {
+                                               @Valid @RequestBody SubmissionStatusRequest request) {
         return submissionService.approve(submissionId, request.getCountedAmount(), staffProvider.getStaff(),
-                isAdministrator());
+                isManager());
     }
 
-    private boolean isAdministrator() {
-        return staffProvider.hasRole(Roles.ADMINISTRATOR);
+    private boolean isManager() {
+        return staffProvider.hasRole(Roles.MANAGER);
     }
 }

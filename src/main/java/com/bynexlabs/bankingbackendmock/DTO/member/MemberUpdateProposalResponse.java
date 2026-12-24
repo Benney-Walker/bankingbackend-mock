@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.DTO.member;
 
-import com.bynexlabs.bankingbackendmock.enums.MemberUpdateStatus;
+import com.bynexlabs.bankingbackendmock.constant.ApplicationStatus;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -10,7 +10,7 @@ import java.util.UUID;
  * administrator can compare. {@code rejectionReason} is set once rejected.
  */
 public record MemberUpdateProposalResponse(UUID requestId, UUID memberId, String memberName, String branchName,
-                                           MemberUpdateStatus status,
+                                           ApplicationStatus status,
                                            MemberUpdateValues current, MemberUpdateValues proposed,
                                            String requestedByStaffId, LocalDateTime requestedAt,
                                            String reviewedByStaffId, LocalDateTime reviewedAt,

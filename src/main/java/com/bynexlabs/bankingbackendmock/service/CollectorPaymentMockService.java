@@ -1,17 +1,19 @@
 package com.bynexlabs.bankingbackendmock.service;
 
+import com.bynexlabs.bankingbackendmock.DTO.CreationResult;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorDaySummary;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorMemberAccount;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorMemberResponse;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorPaymentRequest;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorPaymentResponse;
-import com.bynexlabs.bankingbackendmock.enums.AccountStatus;
-import com.bynexlabs.bankingbackendmock.enums.AccountType;
-import com.bynexlabs.bankingbackendmock.enums.CollectorPaymentType;
-import com.bynexlabs.bankingbackendmock.enums.MembershipStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionChannel;
-import com.bynexlabs.bankingbackendmock.enums.TransactionStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionType;
+import com.bynexlabs.bankingbackendmock.constant.AccountStatus;
+import com.bynexlabs.bankingbackendmock.constant.AccountType;
+import com.bynexlabs.bankingbackendmock.constant.CollectorPaymentType;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.MembershipStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionChannel;
+import com.bynexlabs.bankingbackendmock.constant.TransactionStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionType;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 import com.bynexlabs.bankingbackendmock.exception.ConflictException;
 import com.bynexlabs.bankingbackendmock.exception.ForbiddenException;
@@ -81,7 +83,7 @@ public class CollectorPaymentMockService {
         });
     }
 
-    public CollectorPaymentResponse record(CollectorPaymentRequest request, StaffRecord collector) {
+    public CreationResult<CollectorPaymentResponse> record(CollectorPaymentRequest request, StaffRecord collector) {
         BigDecimal amount = RequestChecks.requireValidAmount(request.getAmount());
         String key = RequestChecks.requireValidKey(request.getIdempotencyKey());
         LocalDateTime now = LocalDateTime.now(clock);
@@ -92,7 +94,7 @@ public class CollectorPaymentMockService {
                 // A retry or an offline re-sync gets the saved payment back, unchanged.
                 TransactionRecord payment = existing.get();
                 requireOwnSamePayment(payment, request, amount, collector);
-                return mapper.collectorPayment(payment);
+                return CreationResult.repeated(mapper.collectorPayment(payment));
             }
             submissionService.requireCanRecord(collector);
             submissionService.requireCreatedAfterLastSubmission(collector, request.getCreatedAt());
@@ -101,20 +103,30 @@ public class CollectorPaymentMockService {
             requireAccountForType(account, request.getType());
             MemberRecord member = store.memberOf(account);
             if (!member.getBranchId().equals(collector.getBranchId())) {
-                throw new ForbiddenException("This member isn't in your branch");
+                throw new ForbiddenException(ErrorCode.MEMBER_NOT_IN_YOUR_BRANCH, "This member isn't in your branch");
             }
             if (account.getStatus() != AccountStatus.ACTIVE || member.getStatus() != MembershipStatus.ACTIVE) {
-                throw new ConflictException("Account " + account.getAccountNumber() + " is not active");
+                throw new ConflictException(ErrorCode.ACCOUNT_NOT_ACTIVE, "Account " + account.getAccountNumber() + " is not active");
             }
             if (!store.hasMadeFirstDeposit(member.getId())) {
-                throw new ConflictException("This member's first deposit must be made at the office");
+                throw new ConflictException(ErrorCode.FIRST_DEPOSIT_AT_OFFICE, "This member's first deposit must be made at the office");
             }
             TransactionRecord payment = newPayment(request, key, amount, account, collector, now);
             // Final on arrival: the balance moves now (bankingbackend also posts the ledger and texts the member).
             account.credit(amount);
             store.getTransactions().add(payment);
-            return mapper.collectorPayment(payment);
+            return CreationResult.created(mapper.collectorPayment(payment));
         });
+    }
+
+    /** GET /api/v1/collectors/me/payments/{transactionId}: the collector's own payments only. */
+    public CollectorPaymentResponse get(UUID transactionId, StaffRecord collector) {
+        return store.locked(() -> store.getTransactions().stream()
+                .filter(transaction -> transaction.getId().equals(transactionId))
+                .filter(transaction -> isOwnPayment(transaction, collector))
+                .findFirst()
+                .map(mapper::collectorPayment)
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.TRANSACTION_NOT_FOUND, "Payment not found")));
     }
 
     /** The collector's own payments on a day (default today), newest first; totals leave out FAILED ones. */
@@ -146,15 +158,15 @@ public class CollectorPaymentMockService {
 
     private AccountRecord findAccount(String accountNumber) {
         if (accountNumber == null || accountNumber.isBlank()) {
-            throw new BadRequestException("Account number is required");
+            throw new BadRequestException(ErrorCode.ACCOUNT_NUMBER_REQUIRED, "Account number is required");
         }
-        return store.findAccount(accountNumber).orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+        return store.findAccount(accountNumber).orElseThrow(() -> new ResourceNotFoundException(ErrorCode.ACCOUNT_NOT_FOUND, "Account not found"));
     }
 
     private static void requireAccountForType(AccountRecord account, CollectorPaymentType type) {
         AccountType expected = type == CollectorPaymentType.SHARES ? AccountType.SHARES : AccountType.SAVINGS;
         if (account.getType() != expected) {
-            throw new BadRequestException(type == CollectorPaymentType.SHARES
+            throw new BadRequestException(ErrorCode.WRONG_ACCOUNT_FOR_PAYMENT_TYPE, type == CollectorPaymentType.SHARES
                     ? "Share purchases go to the member's shares account"
                     : "Savings deposits go to the member's savings account");
         }
@@ -162,15 +174,19 @@ public class CollectorPaymentMockService {
 
     private static void requireOwnSamePayment(TransactionRecord payment, CollectorPaymentRequest request,
                                               BigDecimal amount, StaffRecord collector) {
-        boolean own = payment.getChannel() == TransactionChannel.COLLECTOR
-                && collector.getStaffId().equals(payment.getInitiatedByStaffId());
+        boolean own = isOwnPayment(payment, collector);
         String accountNumber = request.getAccountNumber() == null ? null : request.getAccountNumber().trim();
         boolean same = payment.getType() == typeFor(request.getType())
                 && payment.getAmount().compareTo(amount) == 0
                 && payment.getAccountNumber().equals(accountNumber);
         if (!own || !same) {
-            throw new ConflictException(KEY_REUSED);
+            throw new ConflictException(ErrorCode.IDEMPOTENCY_KEY_REUSED, KEY_REUSED);
         }
+    }
+
+    private static boolean isOwnPayment(TransactionRecord transaction, StaffRecord collector) {
+        return transaction.getChannel() == TransactionChannel.COLLECTOR
+                && collector.getStaffId().equals(transaction.getInitiatedByStaffId());
     }
 
     private static TransactionRecord newPayment(CollectorPaymentRequest request, String key, BigDecimal amount,
@@ -200,14 +216,14 @@ public class CollectorPaymentMockService {
 
     private static void requireValidPhoneTimes(LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime now) {
         if (createdAt == null || updatedAt == null) {
-            throw new BadRequestException("createdAt and updatedAt are required");
+            throw new BadRequestException(ErrorCode.PAYMENT_TIMES_REQUIRED, "createdAt and updatedAt are required");
         }
         LocalDateTime latest = now.plus(DEVICE_CLOCK_TOLERANCE);
         if (createdAt.isAfter(latest) || updatedAt.isAfter(latest)) {
-            throw new BadRequestException("createdAt and updatedAt can't be in the future. Check the phone's date and time");
+            throw new BadRequestException(ErrorCode.PAYMENT_TIMES_IN_FUTURE, "createdAt and updatedAt can't be in the future. Check the phone's date and time");
         }
         if (updatedAt.isBefore(createdAt)) {
-            throw new BadRequestException("updatedAt can't be before createdAt");
+            throw new BadRequestException(ErrorCode.PAYMENT_UPDATED_BEFORE_CREATED, "updatedAt can't be before createdAt");
         }
     }
 }

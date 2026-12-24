@@ -1,7 +1,7 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.AuditAction;
-import com.bynexlabs.bankingbackendmock.enums.AuditTargetType;
+import com.bynexlabs.bankingbackendmock.constant.AuditAction;
+import com.bynexlabs.bankingbackendmock.constant.AuditTargetType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

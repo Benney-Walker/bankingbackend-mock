@@ -1,7 +1,7 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.DevicePlatform;
-import com.bynexlabs.bankingbackendmock.enums.DeviceTieStatus;
+import com.bynexlabs.bankingbackendmock.constant.DevicePlatform;
+import com.bynexlabs.bankingbackendmock.constant.DeviceTieStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -20,6 +20,7 @@ public class DeviceTieRecord {
     private UUID id;
     private UUID appId;
     private String deviceId;
+    private String deviceName;
     private DevicePlatform platform;
     private DeviceTieStatus status;
     private LocalDateTime activatedAt;

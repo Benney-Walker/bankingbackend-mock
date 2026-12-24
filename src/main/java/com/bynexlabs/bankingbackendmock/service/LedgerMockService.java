@@ -2,9 +2,9 @@ package com.bynexlabs.bankingbackendmock.service;
 
 import com.bynexlabs.bankingbackendmock.DTO.ledger.TrialBalanceLine;
 import com.bynexlabs.bankingbackendmock.DTO.ledger.TrialBalanceResponse;
-import com.bynexlabs.bankingbackendmock.enums.AccountType;
-import com.bynexlabs.bankingbackendmock.enums.GL_Category;
-import com.bynexlabs.bankingbackendmock.enums.TransactionChannel;
+import com.bynexlabs.bankingbackendmock.constant.AccountType;
+import com.bynexlabs.bankingbackendmock.constant.GL_Category;
+import com.bynexlabs.bankingbackendmock.constant.TransactionChannel;
 import com.bynexlabs.bankingbackendmock.store.AccountRecord;
 import com.bynexlabs.bankingbackendmock.store.LoanRecord;
 import com.bynexlabs.bankingbackendmock.store.MockDataStore;

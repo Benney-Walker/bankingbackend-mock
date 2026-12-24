@@ -1,93 +1,124 @@
 package com.bynexlabs.bankingbackendmock.controller;
 
+import com.bynexlabs.bankingbackendmock.DTO.audit.AuditLogEntryResponse;
 import com.bynexlabs.bankingbackendmock.DTO.common.PageResponse;
+import com.bynexlabs.bankingbackendmock.DTO.ledger.TrialBalanceResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.KycRecordResponse;
-import com.bynexlabs.bankingbackendmock.DTO.member.KycRejectionRequest;
+import com.bynexlabs.bankingbackendmock.DTO.member.KycStatusRequest;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberProfileResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberUpdateProposalResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberUpdateRequest;
-import com.bynexlabs.bankingbackendmock.enums.MemberUpdateStatus;
-import com.bynexlabs.bankingbackendmock.enums.Roles;
+import com.bynexlabs.bankingbackendmock.DTO.member.MemberUpdateStatusRequest;
+import com.bynexlabs.bankingbackendmock.constant.ApplicationStatus;
+import com.bynexlabs.bankingbackendmock.constant.AuditAction;
+import com.bynexlabs.bankingbackendmock.constant.AuditTargetType;
+import com.bynexlabs.bankingbackendmock.constant.KycStatus;
+import com.bynexlabs.bankingbackendmock.constant.Roles;
 import com.bynexlabs.bankingbackendmock.security.AuthenticatedStaffProvider;
+import com.bynexlabs.bankingbackendmock.service.AuditMockService;
 import com.bynexlabs.bankingbackendmock.service.KycMockService;
+import com.bynexlabs.bankingbackendmock.service.LedgerMockService;
 import com.bynexlabs.bankingbackendmock.service.MemberMockService;
 import com.bynexlabs.bankingbackendmock.service.MemberUpdateMockService;
+import com.bynexlabs.bankingbackendmock.store.StaffRecord;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Map;
+import java.time.Instant;
 import java.util.UUID;
 
-/** Administrator member and KYC work, as bankingbackend's AdminController (ADMINISTRATOR only). */
+/** Manager-only endpoints (the URL rules in SecurityConfig), as bankingbackend's AdminController. */
 @RequiredArgsConstructor
 @RestController
-@RequestMapping("/api/admin")
+@RequestMapping("/api/v1")
 public class AdminController {
-
-    private static final Map<String, String> SUCCESS = Map.of("status", "success");
 
     private final MemberMockService memberService;
     private final MemberUpdateMockService memberUpdateService;
     private final KycMockService kycService;
+    private final AuditMockService auditService;
+    private final LedgerMockService ledgerService;
     private final AuthenticatedStaffProvider staffProvider;
 
-    @GetMapping("/v1/member-update-requests")
+    /** Proposed member updates by status (default PENDING), newest first. */
+    @GetMapping("/member-update-requests")
     public PageResponse<MemberUpdateProposalResponse> listMemberUpdates(
-            @RequestParam(required = false) MemberUpdateStatus status,
+            @RequestParam(required = false) ApplicationStatus status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return memberUpdateService.list(status, page, size);
     }
 
-    @PostMapping("/v1/member-update-requests/{requestId}/approve")
-    public MemberUpdateProposalResponse approveMemberUpdate(@PathVariable UUID requestId) {
-        return memberUpdateService.approve(requestId, staffProvider.getStaff());
+    @GetMapping("/member-update-requests/{requestId}")
+    public MemberUpdateProposalResponse getMemberUpdate(@PathVariable UUID requestId) {
+        return memberUpdateService.get(requestId);
     }
 
-    @PostMapping("/v1/member-update-requests/{requestId}/reject")
-    public MemberUpdateProposalResponse rejectMemberUpdate(@PathVariable UUID requestId,
-                                                           @Valid @RequestBody KycRejectionRequest request) {
-        return memberUpdateService.reject(requestId, request.getReason(), staffProvider.getStaff());
+    /** APPROVED applies the change; REJECTED needs a reason (400 REJECTION_REASON_REQUIRED). */
+    @PatchMapping("/member-update-requests/{requestId}/status")
+    public MemberUpdateProposalResponse reviewMemberUpdate(@PathVariable UUID requestId,
+                                                           @Valid @RequestBody MemberUpdateStatusRequest request) {
+        StaffRecord manager = staffProvider.getStaff();
+        if (ApplicationStatus.valueOf(request.getStatus()) == ApplicationStatus.REJECTED) {
+            return memberUpdateService.reject(requestId, request.getReason(), manager);
+        }
+        return memberUpdateService.approve(requestId, manager);
     }
 
-    @PutMapping("/v1/update-member/{memberId}")
+    @PutMapping("/members/{memberId}")
     public MemberProfileResponse updateMember(@PathVariable UUID memberId,
                                               @Valid @RequestBody MemberUpdateRequest request) {
         return memberService.updateMemberContact(memberId, request, staffProvider.getStaffId());
     }
 
-    @PostMapping("/v1/manual-kyc-approval/{memberId}")
-    public ResponseEntity<Map<String, String>> approveKycInfo(@PathVariable UUID memberId) {
-        kycService.approve(memberId, staffProvider.getStaff());
-        return ResponseEntity.ok(SUCCESS);
+    /** Manual KYC review: VERIFIED activates the member and accounts; REJECTED needs a reason. */
+    @PatchMapping("/members/{memberId}/kyc/status")
+    public KycRecordResponse reviewKyc(@PathVariable UUID memberId, @Valid @RequestBody KycStatusRequest request) {
+        StaffRecord manager = staffProvider.getStaff();
+        if (KycStatus.valueOf(request.getStatus()) == KycStatus.REJECTED) {
+            return kycService.reject(memberId, request.getReason(), manager);
+        }
+        return kycService.approve(memberId, manager);
     }
 
-    @PostMapping("/v1/manual-kyc-rejection/{memberId}")
-    public ResponseEntity<Map<String, String>> rejectKycInfo(@PathVariable UUID memberId,
-                                                             @Valid @RequestBody KycRejectionRequest request) {
-        kycService.reject(memberId, request.getReason(), staffProvider.getStaff());
-        return ResponseEntity.ok(SUCCESS);
-    }
-
-    @GetMapping("/v1/kyc-reviews")
+    @GetMapping("/kyc-reviews")
     public PageResponse<KycRecordResponse> listKycReviews(@RequestParam(required = false) String status,
                                                           @RequestParam(defaultValue = "0") int page,
                                                           @RequestParam(defaultValue = "20") int size) {
         return kycService.listForReview(status, page, size, staffProvider.getStaffId(),
-                staffProvider.hasRole(Roles.ADMINISTRATOR));
+                staffProvider.hasRole(Roles.MANAGER));
     }
 
-    @GetMapping("/v1/kyc-details/{memberId}")
+    @GetMapping("/members/{memberId}/kyc")
     public KycRecordResponse getKycRecord(@PathVariable UUID memberId) {
-        return kycService.getKycRecord(memberId, staffProvider.getStaffId(), staffProvider.hasRole(Roles.ADMINISTRATOR));
+        return kycService.getKycRecord(memberId, staffProvider.getStaffId(), staffProvider.hasRole(Roles.MANAGER));
+    }
+
+    /** Newest first; every filter optional; from and to are instants, to exclusive. */
+    @GetMapping("/audit-log-entries")
+    public PageResponse<AuditLogEntryResponse> auditLog(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(required = false) String actorStaffId,
+            @RequestParam(required = false) AuditAction action,
+            @RequestParam(required = false) AuditTargetType targetType,
+            @RequestParam(required = false) String targetId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return auditService.search(from, to, actorStaffId, action, targetType, targetId, page, size);
+    }
+
+    @GetMapping("/ledger/trial-balance")
+    public TrialBalanceResponse trialBalance() {
+        return ledgerService.trialBalance();
     }
 }

@@ -5,8 +5,9 @@ import com.bynexlabs.bankingbackendmock.DTO.location.LocationBatchResponse;
 import com.bynexlabs.bankingbackendmock.DTO.location.LocationPointPayment;
 import com.bynexlabs.bankingbackendmock.DTO.location.LocationPointRequest;
 import com.bynexlabs.bankingbackendmock.DTO.location.LocationPointResponse;
-import com.bynexlabs.bankingbackendmock.enums.LocationTrigger;
-import com.bynexlabs.bankingbackendmock.enums.TransactionChannel;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.LocationTrigger;
+import com.bynexlabs.bankingbackendmock.constant.TransactionChannel;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 import com.bynexlabs.bankingbackendmock.exception.ConflictException;
 import com.bynexlabs.bankingbackendmock.exception.ForbiddenException;
@@ -66,7 +67,7 @@ public class CollectorLocationMockService {
                 .anyMatch(point -> point.getCollectorStaffId().equals(collector.getStaffId())
                         && !point.getRecordedAt().isBefore(earliest) && !point.getRecordedAt().isAfter(latest));
         if (!found) {
-            throw new ConflictException("No location was recorded within 15 minutes of this payment. "
+            throw new ConflictException(ErrorCode.LOCATION_MISSING, "No location was recorded within 15 minutes of this payment. "
                     + "Turn on location and send the phone's location points first");
         }
     }
@@ -77,9 +78,9 @@ public class CollectorLocationMockService {
         LocalDate day = date == null ? LocalDate.now(clock) : date;
         return store.locked(() -> {
             StaffRecord collector = store.findStaff(collectorStaffId).filter(StaffRecord::isCollector)
-                    .orElseThrow(() -> new ResourceNotFoundException("Collector not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.COLLECTOR_NOT_FOUND, "Collector not found"));
             if (!viewerIsAdmin && !Objects.equals(collector.getBranchId(), viewer.getBranchId())) {
-                throw new ForbiddenException("This collector is from another branch");
+                throw new ForbiddenException(ErrorCode.COLLECTOR_NOT_IN_YOUR_BRANCH, "This collector is from another branch");
             }
             return store.getLocationPoints().stream()
                     .filter(point -> point.getCollectorStaffId().equals(collector.getStaffId())
@@ -93,13 +94,13 @@ public class CollectorLocationMockService {
     private static void requireValidPoint(LocationPointRequest point, LocalDateTime now) {
         boolean hasKey = point.getPaymentIdempotencyKey() != null && !point.getPaymentIdempotencyKey().isBlank();
         if (point.getTrigger() == LocationTrigger.PAYMENT && !hasKey) {
-            throw new BadRequestException("A PAYMENT point needs the payment's paymentIdempotencyKey");
+            throw new BadRequestException(ErrorCode.PAYMENT_KEY_REQUIRED, "A PAYMENT point needs the payment's paymentIdempotencyKey");
         }
         if (point.getTrigger() != LocationTrigger.PAYMENT && hasKey) {
-            throw new BadRequestException("Only a PAYMENT point carries a paymentIdempotencyKey");
+            throw new BadRequestException(ErrorCode.PAYMENT_KEY_NOT_ALLOWED, "Only a PAYMENT point carries a paymentIdempotencyKey");
         }
         if (point.getRecordedAt().isAfter(now.plus(DEVICE_CLOCK_TOLERANCE))) {
-            throw new BadRequestException("recordedAt can't be in the future");
+            throw new BadRequestException(ErrorCode.RECORDED_AT_IN_FUTURE, "recordedAt can't be in the future");
         }
     }
 

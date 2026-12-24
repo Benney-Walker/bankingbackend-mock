@@ -1,8 +1,8 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.AccountType;
-import com.bynexlabs.bankingbackendmock.enums.ServiceStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionType;
+import com.bynexlabs.bankingbackendmock.constant.AccountType;
+import com.bynexlabs.bankingbackendmock.constant.ServiceStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionType;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.stereotype.Component;

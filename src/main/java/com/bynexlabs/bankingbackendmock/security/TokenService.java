@@ -6,8 +6,6 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -18,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * HS256 JWTs signed with the JDK, told apart by a type claim like bankingbackend's JwtUtility:
@@ -62,16 +62,13 @@ public class TokenService {
         return sign(baseClaims(staffId, RESET, resetLifetime));
     }
 
-    /** Fake company backend: carries the app ID, device ID and platform for 10 minutes. */
-    public String registrationToken(UUID appId, String deviceId, String platform) {
+    /** Fake company backend: carries the app ID, device ID, device name and platform for 10 minutes. */
+    public String registrationToken(UUID appId, String deviceId, String deviceName, String platform) {
         Map<String, Object> claims = baseClaims(appId.toString(), REGISTRATION, REGISTRATION_LIFETIME);
         claims.put("deviceId", deviceId);
+        claims.put("deviceName", deviceName);
         claims.put("platform", platform);
         return sign(claims);
-    }
-
-    public long registrationLifetimeSeconds() {
-        return REGISTRATION_LIFETIME.toSeconds();
     }
 
     public Optional<AccessTokenClaims> readAccessToken(String token) {

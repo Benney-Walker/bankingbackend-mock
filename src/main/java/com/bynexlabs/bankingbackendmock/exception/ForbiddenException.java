@@ -1,5 +1,6 @@
 package com.bynexlabs.bankingbackendmock.exception;
 
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
 import org.springframework.http.HttpStatus;
 
 /**
@@ -9,7 +10,7 @@ import org.springframework.http.HttpStatus;
  */
 public class ForbiddenException extends ApiException {
 
-    public ForbiddenException(String message) {
-        super(HttpStatus.FORBIDDEN, message);
+    public ForbiddenException(ErrorCode code, String message) {
+        super(HttpStatus.FORBIDDEN, code, message);
     }
 }

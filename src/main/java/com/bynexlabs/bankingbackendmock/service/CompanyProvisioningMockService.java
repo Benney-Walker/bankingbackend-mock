@@ -1,17 +1,18 @@
 package com.bynexlabs.bankingbackendmock.service;
 
+import com.bynexlabs.bankingbackendmock.DTO.company.ConfigPublicKeyResponse;
 import com.bynexlabs.bankingbackendmock.DTO.company.DeviceActivateRequest;
-import com.bynexlabs.bankingbackendmock.DTO.company.DeviceActivateResponse;
+import com.bynexlabs.bankingbackendmock.DTO.company.DeviceConfigResponse;
 import com.bynexlabs.bankingbackendmock.DTO.company.DeviceRegisterRequest;
 import com.bynexlabs.bankingbackendmock.DTO.company.DeviceRegisterResponse;
 import com.bynexlabs.bankingbackendmock.DTO.company.DeviceStatusResponse;
-import com.bynexlabs.bankingbackendmock.DTO.company.PublicKeyResponse;
 import com.bynexlabs.bankingbackendmock.config.MockCompanyProperties;
 import com.bynexlabs.bankingbackendmock.config.MockProperties;
-import com.bynexlabs.bankingbackendmock.enums.DeviceAccessStatus;
-import com.bynexlabs.bankingbackendmock.enums.DevicePlatform;
-import com.bynexlabs.bankingbackendmock.enums.DeviceTieStatus;
-import com.bynexlabs.bankingbackendmock.enums.ServiceStatus;
+import com.bynexlabs.bankingbackendmock.constant.CompanyErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.DeviceAccessStatus;
+import com.bynexlabs.bankingbackendmock.constant.DevicePlatform;
+import com.bynexlabs.bankingbackendmock.constant.DeviceTieStatus;
+import com.bynexlabs.bankingbackendmock.constant.ServiceStatus;
 import com.bynexlabs.bankingbackendmock.exception.CompanyApiException;
 import com.bynexlabs.bankingbackendmock.security.Ed25519Signer;
 import com.bynexlabs.bankingbackendmock.security.TokenService;
@@ -36,7 +37,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * A stand-in for the Bynex Labs company backend's app API ("Company Backend doc" Part 3), so the
+ * A stand-in for the Bynex Labs company backend's app API (BrandSite PR #1), so the
  * apps' setup-code flow can be tested end to end. It knows one credit union (this mock) and signs
  * configs with the mock's Ed25519 test key. DEVICE_ALREADY_TIED can't happen with one credit union.
  */
@@ -48,10 +49,11 @@ public class CompanyProvisioningMockService {
     private static final String ALGORITHM = "EdDSA";
     private static final int CONFIG_VERSION = 1;
     private static final int PART_COUNT = 3;
-    private static final String CODE_INVALID_TOKEN = "INVALID_TOKEN";
-    private static final String CODE_INVALID_SETUP_CODE = "INVALID_SETUP_CODE";
-    private static final String CODE_CREDIT_UNION_INACTIVE = "CREDIT_UNION_INACTIVE";
-    private static final String CODE_INVALID_CONFIG = "INVALID_CONFIG";
+    private static final String KEY_ALGORITHM = "Ed25519";
+    private static final String INVALID_TOKEN_MESSAGE = "Registration token is invalid or expired. Start setup again";
+    private static final String INVALID_SETUP_CODE_MESSAGE = "Setup code is not valid";
+    private static final String INACTIVE_MESSAGE = "This credit union is not active. Contact Bynex Labs";
+    private static final String INVALID_CONFIG_MESSAGE = "Config signature is not valid";
 
     private final MockDataStore store;
     private final MockProperties properties;
@@ -63,39 +65,46 @@ public class CompanyProvisioningMockService {
     /** Nothing is saved: the token carries the IDs for 10 minutes. */
     public DeviceRegisterResponse register(DeviceRegisterRequest request) {
         String token = tokenService.registrationToken(UUID.fromString(request.appId()), request.deviceId().trim(),
-                request.platform().name());
-        return new DeviceRegisterResponse(token, tokenService.registrationLifetimeSeconds());
+                request.deviceName().trim(), request.platform().name());
+        return new DeviceRegisterResponse(token);
     }
 
-    public DeviceActivateResponse activate(DeviceActivateRequest request) {
+    public DeviceConfigResponse activate(DeviceActivateRequest request) {
         Map<String, Object> claims = tokenService.readRegistrationToken(request.registrationToken())
                 .orElseThrow(() -> new CompanyApiException(HttpStatus.UNAUTHORIZED,
-                        "The registration token is invalid or has expired", CODE_INVALID_TOKEN));
+                        CompanyErrorCode.INVALID_REGISTRATION_TOKEN, INVALID_TOKEN_MESSAGE));
         if (!normalised(request.setupCode()).equals(normalised(company().setupCode()))) {
-            throw new CompanyApiException(HttpStatus.BAD_REQUEST, "No credit union has this setup code",
-                    CODE_INVALID_SETUP_CODE);
+            throw new CompanyApiException(HttpStatus.BAD_REQUEST, CompanyErrorCode.INVALID_SETUP_CODE,
+                    INVALID_SETUP_CODE_MESSAGE);
         }
         UUID appId = UUID.fromString((String) claims.get("sub"));
         String deviceId = (String) claims.get("deviceId");
+        String deviceName = (String) claims.get("deviceName");
         DevicePlatform platform = DevicePlatform.valueOf((String) claims.get("platform"));
         return store.locked(() -> {
             if (store.getServiceStatus() == ServiceStatus.SUSPENDED) {
-                throw new CompanyApiException(HttpStatus.FORBIDDEN, "This credit union's access is suspended",
-                        CODE_CREDIT_UNION_INACTIVE);
+                throw new CompanyApiException(HttpStatus.FORBIDDEN, CompanyErrorCode.CREDIT_UNION_INACTIVE,
+                        INACTIVE_MESSAGE);
             }
             // Same device and same credit union (a reinstall): the tie moves to the new app ID.
-            DeviceTieRecord tie = activeTie(platform, deviceId).orElseGet(() -> newTie(platform, deviceId));
+            DeviceTieRecord tie = activeTie(platform, deviceId)
+                    .orElseGet(() -> newTie(platform, deviceId, deviceName));
             tie.setAppId(appId);
-            tie.setActivatedAt(LocalDateTime.now(clock));
-            return new DeviceActivateResponse(signedConfig(tie));
+            tie.setLastSeenAt(LocalDateTime.now(clock));
+            return new DeviceConfigResponse(signedConfig(tie));
         });
     }
 
     public DeviceStatusResponse status(String config) {
         Map<String, Object> claims = verifiedConfig(config.trim());
         return store.locked(() -> {
+            // A config for a tie the company backend has no record of (after POST /mock/v1/reset)
+            // is refused, as there; released comes before suspended, as there.
             DeviceTieRecord tie = store.getDeviceTies().get(UUID.fromString(String.valueOf(claims.get("sub"))));
-            boolean current = tie != null && tie.getStatus() == DeviceTieStatus.ACTIVE
+            if (tie == null) {
+                throw invalidConfig();
+            }
+            boolean current = tie.getStatus() == DeviceTieStatus.ACTIVE
                     && tie.getAppId().toString().equals(claims.get("appId"));
             if (!current) {
                 return new DeviceStatusResponse(DeviceAccessStatus.RELEASED, null);
@@ -110,8 +119,8 @@ public class CompanyProvisioningMockService {
         });
     }
 
-    public PublicKeyResponse publicKey() {
-        return new PublicKeyResponse(company().keyId(), "Ed25519", signer.publicKeyX509Base64(),
+    public ConfigPublicKeyResponse publicKey() {
+        return new ConfigPublicKeyResponse(company().keyId(), KEY_ALGORITHM, signer.publicKeyX509Base64(),
                 signer.publicKeyRawBase64());
     }
 
@@ -137,10 +146,12 @@ public class CompanyProvisioningMockService {
                 .findFirst();
     }
 
-    private DeviceTieRecord newTie(DevicePlatform platform, String deviceId) {
+    private DeviceTieRecord newTie(DevicePlatform platform, String deviceId, String deviceName) {
         DeviceTieRecord tie = DeviceTieRecord.builder()
                 .id(UUID.randomUUID())
                 .deviceId(deviceId)
+                .deviceName(deviceName)
+                .activatedAt(LocalDateTime.now(clock))
                 .platform(platform)
                 .status(DeviceTieStatus.ACTIVE)
                 .build();
@@ -196,7 +207,8 @@ public class CompanyProvisioningMockService {
     }
 
     private static CompanyApiException invalidConfig() {
-        return new CompanyApiException(HttpStatus.UNAUTHORIZED, "This config isn't valid", CODE_INVALID_CONFIG);
+        return new CompanyApiException(HttpStatus.UNAUTHORIZED, CompanyErrorCode.INVALID_CONFIG,
+                INVALID_CONFIG_MESSAGE);
     }
 
     private static String normalised(String setupCode) {

@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.DTO.member;
 
-import com.bynexlabs.bankingbackendmock.enums.MembershipStatus;
+import com.bynexlabs.bankingbackendmock.constant.MembershipStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

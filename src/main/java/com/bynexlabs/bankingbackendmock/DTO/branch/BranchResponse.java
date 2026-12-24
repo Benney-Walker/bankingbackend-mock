@@ -1,6 +1,5 @@
 package com.bynexlabs.bankingbackendmock.DTO.branch;
 
-
 import java.util.UUID;
 
 /**

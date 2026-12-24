@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.LoanFeeType;
+import com.bynexlabs.bankingbackendmock.constant.FeeType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -22,7 +22,7 @@ public class LoanProductRecord {
     private BigDecimal minAmount;
     private BigDecimal maxAmount;
     private Integer maxTermMonths;
-    private LoanFeeType processingFeeType;
+    private FeeType processingFeeType;
     private BigDecimal processingFeeValue;
     private Integer guarantorsRequired;
     private boolean active;

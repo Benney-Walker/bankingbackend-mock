@@ -1,6 +1,7 @@
 package com.bynexlabs.bankingbackendmock.service;
 
 import com.bynexlabs.bankingbackendmock.config.MockProperties;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
 import com.bynexlabs.bankingbackendmock.exception.UnauthorizedException;
 import com.bynexlabs.bankingbackendmock.store.MockDataStore;
 import com.bynexlabs.bankingbackendmock.store.RefreshTokenRecord;
@@ -54,15 +55,15 @@ public class SessionMockService {
     public SessionStart rotate(String refreshToken, String deviceId) {
         RefreshTokenRecord token = store.getRefreshTokens().get(refreshToken == null ? "" : refreshToken.trim());
         if (token == null) {
-            throw new UnauthorizedException(INVALID);
+            throw new UnauthorizedException(ErrorCode.INVALID_REFRESH_TOKEN, INVALID);
         }
         SessionRecord session = store.getSessions().get(token.getSessionId());
         LocalDateTime now = LocalDateTime.now(clock);
         if (session == null || session.isEnded() || !session.getExpiresAt().isAfter(now)) {
-            throw new UnauthorizedException(INVALID);
+            throw new UnauthorizedException(ErrorCode.INVALID_REFRESH_TOKEN, INVALID);
         }
         if (session.getDeviceId() != null && !session.getDeviceId().equals(trimmed(deviceId))) {
-            throw new UnauthorizedException(INVALID);
+            throw new UnauthorizedException(ErrorCode.INVALID_REFRESH_TOKEN, INVALID);
         }
         if (token.getUsedAt() != null) {
             if (token.getUsedAt().plus(RETRY_GRACE).isAfter(now) && token.getReplacedBy() != null) {
@@ -70,7 +71,7 @@ public class SessionMockService {
             }
             // A swapped token used again: someone may have copied it, so the session ends.
             session.setEnded(true);
-            throw new UnauthorizedException(INVALID);
+            throw new UnauthorizedException(ErrorCode.INVALID_REFRESH_TOKEN, INVALID);
         }
         String replacement = newRefreshToken(session.getId());
         token.setUsedAt(now);

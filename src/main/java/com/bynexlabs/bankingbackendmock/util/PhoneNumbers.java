@@ -1,5 +1,6 @@
 package com.bynexlabs.bankingbackendmock.util;
 
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 
 import java.util.regex.Pattern;
@@ -14,7 +15,7 @@ public final class PhoneNumbers {
 
     public static void requireLocalFormat(String phoneNumber) {
         if (phoneNumber == null || !LOCAL_FORMAT.matcher(phoneNumber).matches()) {
-            throw new BadRequestException("Invalid phone number");
+            throw new BadRequestException(ErrorCode.INVALID_PHONE_NUMBER, "Invalid phone number");
         }
     }
 }

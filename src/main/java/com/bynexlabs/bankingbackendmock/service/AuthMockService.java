@@ -4,9 +4,10 @@ import com.bynexlabs.bankingbackendmock.DTO.auth.LoginRequest;
 import com.bynexlabs.bankingbackendmock.DTO.auth.LoginResponse;
 import com.bynexlabs.bankingbackendmock.DTO.auth.RefreshRequest;
 import com.bynexlabs.bankingbackendmock.DTO.auth.TokenResponse;
-import com.bynexlabs.bankingbackendmock.enums.AuditAction;
-import com.bynexlabs.bankingbackendmock.enums.AuditTargetType;
-import com.bynexlabs.bankingbackendmock.enums.Roles;
+import com.bynexlabs.bankingbackendmock.constant.AuditAction;
+import com.bynexlabs.bankingbackendmock.constant.AuditTargetType;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.Roles;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 import com.bynexlabs.bankingbackendmock.exception.ForbiddenException;
 import com.bynexlabs.bankingbackendmock.exception.UnauthorizedException;
@@ -47,7 +48,7 @@ public class AuthMockService {
         return store.locked(() -> {
             StaffRecord staff = authenticate(request);
             if (staff.isCollector()) {
-                throw new ForbiddenException("Collectors sign in through the collector app");
+                throw new ForbiddenException(ErrorCode.COLLECTOR_MUST_USE_APP, "Collectors sign in through the collector app");
             }
             return signIn(staff, null, "desktop app");
         });
@@ -57,10 +58,10 @@ public class AuthMockService {
         return store.locked(() -> {
             StaffRecord staff = authenticate(request);
             if (!staff.isCollector()) {
-                throw new ForbiddenException("Only collector accounts can sign in here");
+                throw new ForbiddenException(ErrorCode.NOT_A_COLLECTOR_ACCOUNT, "Only collector accounts can sign in here");
             }
             if (submissionService.isClosedForToday(staff.getStaffId())) {
-                throw new ForbiddenException("Your collections for today have been approved. You can sign in again tomorrow");
+                throw new ForbiddenException(ErrorCode.COLLECTIONS_APPROVED_SIGN_IN_TOMORROW, "Your collections for today have been approved. You can sign in again tomorrow");
             }
             requireRegisteredDevice(staff, request.getDeviceId());
             return signIn(staff, request.getDeviceId().trim(), "collector app");
@@ -88,21 +89,21 @@ public class AuthMockService {
         if (found.isEmpty()) {
             auditService.record(null, AuditAction.LOGIN_FAILED, AuditTargetType.STAFF, request.getStaffId(),
                     "Unknown staff ID");
-            throw new UnauthorizedException(WRONG_CREDENTIALS);
+            throw new UnauthorizedException(ErrorCode.INVALID_CREDENTIALS, WRONG_CREDENTIALS);
         }
         StaffRecord staff = found.get();
         if (staff.getLockedAt() != null) {
             auditService.record(null, AuditAction.LOGIN_FAILED, AuditTargetType.STAFF, staff.getStaffId(), "Account locked");
-            throw new ForbiddenException(LOCKED_MESSAGE);
+            throw new ForbiddenException(ErrorCode.ACCOUNT_LOCKED, LOCKED_MESSAGE);
         }
         if (!staff.isActive()) {
             auditService.record(null, AuditAction.LOGIN_FAILED, AuditTargetType.STAFF, staff.getStaffId(),
                     "Account not active");
-            throw new UnauthorizedException(WRONG_CREDENTIALS);
+            throw new UnauthorizedException(ErrorCode.INVALID_CREDENTIALS, WRONG_CREDENTIALS);
         }
         if (!staff.getPassword().equals(request.getPassword())) {
             countWrongPassword(staff);
-            throw new UnauthorizedException(WRONG_CREDENTIALS);
+            throw new UnauthorizedException(ErrorCode.INVALID_CREDENTIALS, WRONG_CREDENTIALS);
         }
         staff.setFailedLoginAttempts(0);
         return staff;
@@ -123,7 +124,7 @@ public class AuthMockService {
     // Owner decision 2026-11-23: the first phone a collector signs in on is theirs until released.
     private void requireRegisteredDevice(StaffRecord collector, String deviceId) {
         if (deviceId == null || deviceId.isBlank()) {
-            throw new BadRequestException("deviceId is required to sign in to the collector app");
+            throw new BadRequestException(ErrorCode.DEVICE_ID_REQUIRED, "deviceId is required to sign in to the collector app");
         }
         String device = deviceId.trim();
         if (collector.getRegisteredDeviceId() == null) {
@@ -134,7 +135,7 @@ public class AuthMockService {
             return;
         }
         if (!collector.getRegisteredDeviceId().equals(device)) {
-            throw new ForbiddenException("This account is registered to another phone. "
+            throw new ForbiddenException(ErrorCode.OTHER_PHONE_REGISTERED, "This account is registered to another phone. "
                     + "Ask your branch's agent or an administrator to release it");
         }
     }
@@ -158,9 +159,9 @@ public class AuthMockService {
             SessionStart rotated = sessionService.rotate(request.getRefreshToken(), request.getDeviceId());
             StaffRecord staff = store.findStaff(sessionService.staffIdOf(rotated.sessionId()))
                     .filter(StaffRecord::isActive)
-                    .orElseThrow(() -> new UnauthorizedException(SessionMockService.INVALID));
+                    .orElseThrow(() -> new UnauthorizedException(ErrorCode.INVALID_REFRESH_TOKEN, SessionMockService.INVALID));
             if (staff.isCollector() != collectorEndpoint) {
-                throw new UnauthorizedException(SessionMockService.INVALID);
+                throw new UnauthorizedException(ErrorCode.INVALID_REFRESH_TOKEN, SessionMockService.INVALID);
             }
             String accessToken = tokenService.accessToken(staff.getStaffId(), roleNames(staff), rotated.sessionId());
             return new TokenResponse(accessToken, rotated.refreshToken());

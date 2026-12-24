@@ -20,54 +20,56 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
-/** Same paths and bodies as bankingbackend's AuthController (public). */
+/** Sign-in, refresh, logout and the three password reset steps, as bankingbackend's AuthController. */
 @RequiredArgsConstructor
 @RestController
-@RequestMapping("/api/auth")
+@RequestMapping("/api/v1/auth")
 public class AuthController {
 
     private final AuthMockService authService;
     private final PasswordResetMockService passwordResetService;
 
-    @PostMapping("/v1/staff-login")
+    @PostMapping("/staff/login")
     public ResponseEntity<LoginResponse> staffAuthentication(@Valid @RequestBody LoginRequest loginRequest) {
         return ResponseEntity.ok(authService.staffLogin(loginRequest));
     }
 
-    @PostMapping("/v1/collector-login")
+    @PostMapping("/collector/login")
     public ResponseEntity<LoginResponse> collectorAuthentication(@Valid @RequestBody LoginRequest loginRequest) {
         return ResponseEntity.ok(authService.collectorLogin(loginRequest));
     }
 
-    @PostMapping("/v1/refresh-staff-token")
+    @PostMapping("/staff/refresh")
     public ResponseEntity<TokenResponse> refreshStaffToken(@Valid @RequestBody RefreshRequest refreshRequest) {
         return ResponseEntity.ok(authService.refreshStaffToken(refreshRequest));
     }
 
-    @PostMapping("/v1/refresh-collector-token")
+    @PostMapping("/collector/refresh")
     public ResponseEntity<TokenResponse> refreshCollectorToken(@Valid @RequestBody RefreshRequest refreshRequest) {
         return ResponseEntity.ok(authService.refreshCollectorToken(refreshRequest));
     }
 
-    @PostMapping("/v1/logout")
+    /** Ends the device's session. Always 204, whether or not the token was known. */
+    @PostMapping("/logout")
     public ResponseEntity<Void> logout(@Valid @RequestBody RefreshRequest refreshRequest) {
         authService.logout(refreshRequest);
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/v1/password-reset/request-code")
+    /** No SMS is sent: the code is always mock.password-reset-code (123456). */
+    @PostMapping("/password-reset-codes")
     public ResponseEntity<Map<String, String>> requestPasswordReset(@Valid @RequestBody PasswordResetRequest request) {
         passwordResetService.requestResetCode(request.getStaffId());
         return ResponseEntity.ok(Map.of("message", "A reset code has been sent via SMS."));
     }
 
     /** Returns the reset token as plain text, as bankingbackend does. */
-    @PostMapping("/v1/password-reset/confirm-code")
+    @PostMapping("/password-reset-tokens")
     public ResponseEntity<String> confirmPasswordResetCode(@Valid @RequestBody PasswordResetCodeConfirm request) {
         return ResponseEntity.ok(passwordResetService.confirmResetCode(request.getStaffId(), request.getCode()));
     }
 
-    @PutMapping("/v1/password-reset/new-password")
+    @PutMapping("/password")
     public ResponseEntity<Void> saveNewPassword(@Valid @RequestBody NewPassword newPassword) {
         passwordResetService.saveNewPassword(newPassword);
         return ResponseEntity.ok().build();

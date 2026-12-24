@@ -2,13 +2,14 @@ package com.bynexlabs.bankingbackendmock.service;
 
 import com.bynexlabs.bankingbackendmock.DTO.common.PageResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.KycRecordResponse;
-import com.bynexlabs.bankingbackendmock.enums.AccountStatus;
-import com.bynexlabs.bankingbackendmock.enums.AuditAction;
-import com.bynexlabs.bankingbackendmock.enums.AuditTargetType;
-import com.bynexlabs.bankingbackendmock.enums.KycDocumentType;
-import com.bynexlabs.bankingbackendmock.enums.KycStatus;
-import com.bynexlabs.bankingbackendmock.enums.MembershipStatus;
-import com.bynexlabs.bankingbackendmock.enums.VerificationMethod;
+import com.bynexlabs.bankingbackendmock.constant.AccountStatus;
+import com.bynexlabs.bankingbackendmock.constant.AuditAction;
+import com.bynexlabs.bankingbackendmock.constant.AuditTargetType;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.KycDocumentType;
+import com.bynexlabs.bankingbackendmock.constant.KycStatus;
+import com.bynexlabs.bankingbackendmock.constant.MembershipStatus;
+import com.bynexlabs.bankingbackendmock.constant.VerificationMethod;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 import com.bynexlabs.bankingbackendmock.exception.ConflictException;
 import com.bynexlabs.bankingbackendmock.exception.ForbiddenException;
@@ -40,7 +41,7 @@ import java.util.regex.Pattern;
 /**
  * KYC with bankingbackend's upload rules (JPEG or PNG by content, 5 MB, one record per member,
  * re-upload only after a rejection and only by the registering staff member) and its manual
- * review. There is no OCR here: every upload goes to manual review, where an administrator
+ * review. There is no OCR here: every upload goes to manual review, where a manager
  * approves it to activate the member and their accounts.
  */
 @Service
@@ -59,25 +60,26 @@ public class KycMockService {
     private final AuditMockService auditService;
     private final Clock clock;
 
-    public void submitKyc(UUID memberId, String documentType, String idNumber, MultipartFile file, StaffRecord uploader) {
+    public KycRecordResponse submitKyc(UUID memberId, String documentType, String idNumber, MultipartFile file,
+                                       StaffRecord uploader) {
         KycDocumentType type = parseDocumentType(documentType);
         String cleanIdNumber = requireValidIdNumber(type, idNumber);
         byte[] content = readFile(file);
         String contentType = detectImageType(content);
-        store.locked(() -> {
+        return store.locked(() -> {
             MemberRecord member = store.findMember(memberId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Member not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.MEMBER_NOT_FOUND, "Member not found"));
             boolean idTaken = store.getKycRecords().values().stream()
                     .anyMatch(record -> !record.getMemberId().equals(memberId) && record.getIdNumber().equals(cleanIdNumber));
             if (idTaken) {
-                throw new ConflictException("This ID number is already registered to another member");
+                throw new ConflictException(ErrorCode.ID_NUMBER_TAKEN, "This ID number is already registered to another member");
             }
             KycRecord existing = store.getKycRecords().get(memberId);
             boolean resubmission = existing != null;
             if (resubmission) {
                 requireAllowedReupload(existing, member, uploader);
             }
-            store.getKycRecords().put(memberId, KycRecord.builder()
+            KycRecord saved = KycRecord.builder()
                     .memberId(memberId)
                     .documentType(type)
                     .idNumber(cleanIdNumber)
@@ -87,17 +89,19 @@ public class KycMockService {
                     .submittedAt(LocalDateTime.now(clock))
                     .documentContent(content)
                     .documentContentType(contentType)
-                    .build());
+                    .build();
+            store.getKycRecords().put(memberId, saved);
             auditService.record(uploader.getStaffId(), resubmission ? AuditAction.KYC_RESUBMITTED : AuditAction.KYC_SUBMITTED,
                     AuditTargetType.MEMBER, memberId, type.name());
+            return mapper.kyc(saved);
         });
     }
 
     /** Activates the member and their accounts. */
-    public void approve(UUID memberId, StaffRecord admin) {
-        store.locked(() -> {
+    public KycRecordResponse approve(UUID memberId, StaffRecord admin) {
+        return store.locked(() -> {
             MemberRecord member = store.findMember(memberId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Could not find membership record to update"));
+                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.MEMBER_NOT_FOUND, "Could not find membership record to update"));
             KycRecord record = reviewableRecord(memberId);
             LocalDateTime now = LocalDateTime.now(clock);
             record.setStatus(KycStatus.VERIFIED);
@@ -110,14 +114,18 @@ public class KycMockService {
             store.accountsOf(memberId).forEach(account -> account.setStatus(AccountStatus.ACTIVE));
             auditService.record(admin.getStaffId(), AuditAction.KYC_APPROVED, AuditTargetType.MEMBER, memberId,
                     "Member and accounts activated");
+            return mapper.kyc(record);
         });
     }
 
     /** The member stays PENDING; the registering staff member can upload a clearer document. */
-    public void reject(UUID memberId, String reason, StaffRecord admin) {
-        store.locked(() -> {
+    public KycRecordResponse reject(UUID memberId, String reason, StaffRecord admin) {
+        if (reason == null || reason.isBlank()) {
+            throw new BadRequestException(ErrorCode.REJECTION_REASON_REQUIRED, "A rejection reason is required");
+        }
+        return store.locked(() -> {
             store.findMember(memberId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Could not find membership record to update"));
+                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.MEMBER_NOT_FOUND, "Could not find membership record to update"));
             KycRecord record = reviewableRecord(memberId);
             record.setStatus(KycStatus.REJECTED);
             record.setReason(reason);
@@ -125,6 +133,7 @@ public class KycMockService {
             record.setReviewedByStaffId(admin.getStaffId());
             auditService.record(admin.getStaffId(), AuditAction.KYC_REJECTED, AuditTargetType.MEMBER, memberId,
                     "Reason: " + reason);
+            return mapper.kyc(record);
         });
     }
 
@@ -163,10 +172,10 @@ public class KycMockService {
     private KycRecord visibleRecord(UUID memberId, String viewerStaffId, boolean viewerIsAdmin) {
         KycRecord record = store.getKycRecords().get(memberId);
         if (record == null) {
-            throw new ResourceNotFoundException("No KYC record for this member");
+            throw new ResourceNotFoundException(ErrorCode.KYC_RECORD_NOT_FOUND, "No KYC record for this member");
         }
         if (!viewerIsAdmin && !Objects.equals(viewerStaffId, registeredBy(record))) {
-            throw new ForbiddenException("You can only view KYC records of members you registered");
+            throw new ForbiddenException(ErrorCode.KYC_RECORD_NOT_YOURS, "You can only view KYC records of members you registered");
         }
         return record;
     }
@@ -174,20 +183,20 @@ public class KycMockService {
     private KycRecord reviewableRecord(UUID memberId) {
         KycRecord record = store.getKycRecords().get(memberId);
         if (record == null) {
-            throw new ConflictException("This member has not submitted a KYC document yet");
+            throw new ConflictException(ErrorCode.KYC_NOT_SUBMITTED, "This member has not submitted a KYC document yet");
         }
         if (record.getStatus() != KycStatus.PENDING && record.getStatus() != KycStatus.MANUAL_REVIEW) {
-            throw new ConflictException("This member's KYC is " + record.getStatus() + " and can't be reviewed");
+            throw new ConflictException(ErrorCode.KYC_NOT_REVIEWABLE, "This member's KYC is " + record.getStatus() + " and can't be reviewed");
         }
         return record;
     }
 
     private static void requireAllowedReupload(KycRecord existing, MemberRecord member, StaffRecord uploader) {
         if (existing.getStatus() != KycStatus.REJECTED) {
-            throw new ConflictException("A KYC document has already been submitted for this member");
+            throw new ConflictException(ErrorCode.KYC_ALREADY_SUBMITTED, "A KYC document has already been submitted for this member");
         }
         if (!uploader.getStaffId().equals(member.getRegisteredByStaffId())) {
-            throw new ForbiddenException("Only the staff member who registered this member can re-upload their KYC document");
+            throw new ForbiddenException(ErrorCode.KYC_REUPLOAD_NOT_ALLOWED, "Only the staff member who registered this member can re-upload their KYC document");
         }
     }
 
@@ -202,7 +211,7 @@ public class KycMockService {
         try {
             return KycStatus.valueOf(status.trim().toUpperCase(Locale.ENGLISH));
         } catch (IllegalArgumentException e) {
-            throw new BadRequestException("status must be one of " + Arrays.toString(KycStatus.values()));
+            throw new BadRequestException(ErrorCode.INVALID_KYC_STATUS, "status must be one of " + Arrays.toString(KycStatus.values()));
         }
     }
 
@@ -210,30 +219,30 @@ public class KycMockService {
         try {
             return KycDocumentType.valueOf(documentType.trim().toUpperCase(Locale.ENGLISH));
         } catch (IllegalArgumentException | NullPointerException e) {
-            throw new BadRequestException("Document type must be one of " + Arrays.toString(KycDocumentType.values()));
+            throw new BadRequestException(ErrorCode.INVALID_DOCUMENT_TYPE, "Document type must be one of " + Arrays.toString(KycDocumentType.values()));
         }
     }
 
     private static String requireValidIdNumber(KycDocumentType type, String idNumber) {
         if (idNumber == null || idNumber.isBlank()) {
-            throw new BadRequestException("ID number is required");
+            throw new BadRequestException(ErrorCode.ID_NUMBER_REQUIRED, "ID number is required");
         }
         String clean = idNumber.trim();
         if (clean.length() > MAX_ID_NUMBER_LENGTH) {
-            throw new BadRequestException("ID number must be at most 50 characters");
+            throw new BadRequestException(ErrorCode.ID_NUMBER_TOO_LONG, "ID number must be at most 50 characters");
         }
         if (type == KycDocumentType.ECOWAS_CARD && !GHANA_CARD_PIN.matcher(clean).matches()) {
-            throw new BadRequestException("Ghana Card number must look like GHA-123456789-0");
+            throw new BadRequestException(ErrorCode.INVALID_GHANA_CARD_NUMBER, "Ghana Card number must look like GHA-123456789-0");
         }
         return clean;
     }
 
     private static byte[] readFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new BadRequestException("The KYC document file is empty");
+            throw new BadRequestException(ErrorCode.KYC_DOCUMENT_EMPTY, "The KYC document file is empty");
         }
         if (file.getSize() > MAX_FILE_BYTES) {
-            throw new PayloadTooLargeException("The KYC document must be 5 MB or smaller");
+            throw new PayloadTooLargeException(ErrorCode.KYC_DOCUMENT_TOO_LARGE, "The KYC document must be 5 MB or smaller");
         }
         try {
             return file.getBytes();
@@ -250,7 +259,7 @@ public class KycMockService {
         if (startsWith(content, JPEG_SIGNATURE)) {
             return MediaType.IMAGE_JPEG_VALUE;
         }
-        throw new BadRequestException("The KYC document must be a JPEG or PNG image");
+        throw new BadRequestException(ErrorCode.KYC_DOCUMENT_WRONG_TYPE, "The KYC document must be a JPEG or PNG image");
     }
 
     private static boolean startsWith(byte[] content, byte[] signature) {

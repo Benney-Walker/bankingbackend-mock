@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.WithdrawalFeeType;
+import com.bynexlabs.bankingbackendmock.constant.FeeType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -23,7 +23,7 @@ public class SettingsRecord {
     private BigDecimal withdrawalMinBalance;
     private BigDecimal withdrawalDailyLimit;
     private boolean withdrawalFeeEnabled;
-    private WithdrawalFeeType withdrawalFeeType;
+    private FeeType withdrawalFeeType;
     private BigDecimal withdrawalFeeValue;
     private int loanMinMembershipMonths;
 }

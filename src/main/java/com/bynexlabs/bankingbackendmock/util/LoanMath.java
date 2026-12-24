@@ -1,7 +1,7 @@
 package com.bynexlabs.bankingbackendmock.util;
 
-import com.bynexlabs.bankingbackendmock.enums.LoanFeeType;
-import com.bynexlabs.bankingbackendmock.enums.ScheduleStatus;
+import com.bynexlabs.bankingbackendmock.constant.FeeType;
+import com.bynexlabs.bankingbackendmock.constant.ScheduleStatus;
 import com.bynexlabs.bankingbackendmock.store.InstallmentRecord;
 
 import java.math.BigDecimal;
@@ -30,8 +30,8 @@ public final class LoanMath {
                 .divide(MONTHS_IN_YEAR, MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
-    public static BigDecimal processingFee(LoanFeeType type, BigDecimal value, BigDecimal amount) {
-        if (type == LoanFeeType.PERCENTAGE) {
+    public static BigDecimal processingFee(FeeType type, BigDecimal value, BigDecimal amount) {
+        if (type == FeeType.PERCENTAGE) {
             return amount.multiply(value).divide(HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP);
         }
         return value;

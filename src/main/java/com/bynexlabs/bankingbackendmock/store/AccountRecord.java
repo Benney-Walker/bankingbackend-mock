@@ -1,7 +1,7 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.AccountStatus;
-import com.bynexlabs.bankingbackendmock.enums.AccountType;
+import com.bynexlabs.bankingbackendmock.constant.AccountStatus;
+import com.bynexlabs.bankingbackendmock.constant.AccountType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

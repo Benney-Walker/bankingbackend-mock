@@ -1,7 +1,7 @@
 package com.bynexlabs.bankingbackendmock.DTO.collector;
 
-import com.bynexlabs.bankingbackendmock.enums.CollectorPaymentType;
-import com.bynexlabs.bankingbackendmock.enums.TransactionStatus;
+import com.bynexlabs.bankingbackendmock.constant.CollectorPaymentType;
+import com.bynexlabs.bankingbackendmock.constant.TransactionStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;

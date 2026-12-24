@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.DTO.settings;
 
-import com.bynexlabs.bankingbackendmock.enums.WithdrawalFeeType;
+import com.bynexlabs.bankingbackendmock.constant.FeeType;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -15,7 +15,7 @@ public record FinancialSettingsResponse(
         BigDecimal withdrawalMinBalance,
         BigDecimal withdrawalDailyLimit,
         boolean withdrawalFeeEnabled,
-        WithdrawalFeeType withdrawalFeeType,
+        FeeType withdrawalFeeType,
         BigDecimal withdrawalFeeValue,
         int loanMinMembershipMonths,
         long version,

@@ -1,6 +1,5 @@
 package com.bynexlabs.bankingbackendmock.util;
 
-import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
@@ -9,6 +8,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import javax.imageio.ImageIO;
 
 /**
  * A drawn stand-in for a KYC document image (ID-card proportions), returned for seeded members

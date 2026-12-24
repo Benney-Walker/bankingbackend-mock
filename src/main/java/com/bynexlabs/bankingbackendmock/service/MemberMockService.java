@@ -5,11 +5,12 @@ import com.bynexlabs.bankingbackendmock.DTO.member.MemberDetails;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberProfileResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberSummaryResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberUpdateRequest;
-import com.bynexlabs.bankingbackendmock.enums.AccountStatus;
-import com.bynexlabs.bankingbackendmock.enums.AccountType;
-import com.bynexlabs.bankingbackendmock.enums.AuditAction;
-import com.bynexlabs.bankingbackendmock.enums.AuditTargetType;
-import com.bynexlabs.bankingbackendmock.enums.MembershipStatus;
+import com.bynexlabs.bankingbackendmock.constant.AccountStatus;
+import com.bynexlabs.bankingbackendmock.constant.AccountType;
+import com.bynexlabs.bankingbackendmock.constant.AuditAction;
+import com.bynexlabs.bankingbackendmock.constant.AuditTargetType;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.MembershipStatus;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 import com.bynexlabs.bankingbackendmock.exception.ConflictException;
 import com.bynexlabs.bankingbackendmock.exception.ForbiddenException;
@@ -37,7 +38,7 @@ import java.util.UUID;
 
 /**
  * Members: registration (PENDING, with a shares account and the chosen savings or current account,
- * inactive until KYC), search, list, details and direct contact updates by administrators.
+ * inactive until KYC), search, list, details and direct contact updates by managers.
  * bankingbackend creates the accounts through RabbitMQ a moment later; the mock creates them at once.
  */
 @Service
@@ -50,13 +51,17 @@ public class MemberMockService {
     private final Clock clock;
 
     /** Returns the new member's ID; the controller wraps it as bankingbackend does. */
-    public UUID registerNewMember(MemberDetails request, StaffRecord registeredBy) {
+    /**
+     * The answer has no accounts, as bankingbackend's: there a queue opens them after the commit.
+     * The mock opens them at once, so the next read of the member shows them.
+     */
+    public MemberProfileResponse registerNewMember(MemberDetails request, StaffRecord registeredBy) {
         AccountType accountType = parseSelectedAccountType(request.getAccountType());
         LocalDate dateOfBirth = Dates.parseDateOfBirth(request.getDob());
         PhoneNumbers.requireLocalFormat(request.getPhoneNumber());
         return store.locked(() -> {
             store.findBranch(request.getBranchId())
-                    .orElseThrow(() -> new ConflictException("Branch information cannot be found"));
+                    .orElseThrow(() -> new ConflictException(ErrorCode.BRANCH_NOT_FOUND, "Branch information cannot be found"));
             requirePhoneFree(request.getPhoneNumber(), null);
             LocalDateTime now = LocalDateTime.now(clock);
             MemberRecord member = MemberRecord.builder()
@@ -79,7 +84,9 @@ public class MemberMockService {
             openInactiveAccount(member.getId(), accountType, now);
             auditService.record(registeredBy.getStaffId(), AuditAction.MEMBER_REGISTERED, AuditTargetType.MEMBER,
                     member.getId(), "Selected account " + accountType);
-            return member.getId();
+            MemberProfileResponse profile = mapper.memberProfile(member);
+            profile.setAccounts(List.of());
+            return profile;
         });
     }
 
@@ -87,7 +94,7 @@ public class MemberMockService {
     public PageResponse<MemberSummaryResponse> searchMembers(String query, int page, int size, StaffRecord viewer,
                                                              boolean viewerIsAdmin) {
         if (query == null || query.isBlank()) {
-            throw new BadRequestException("Enter a name, phone number or account number to search");
+            throw new BadRequestException(ErrorCode.SEARCH_QUERY_REQUIRED, "Enter a name, phone number or account number to search");
         }
         RequestChecks.requireValidPage(page, size);
         String needle = query.trim().toLowerCase(Locale.ENGLISH);
@@ -99,16 +106,16 @@ public class MemberMockService {
                 .toList(), page, size));
     }
 
-    /** Newest first. Administrators any branch (or one); agents only their own. */
+    /** Newest first. Managers any branch (or one); agents only their own. */
     public PageResponse<MemberSummaryResponse> listMembers(MembershipStatus status, UUID branchId, int page, int size,
                                                            StaffRecord viewer, boolean viewerIsAdmin) {
         UUID branch = branchId;
         if (!viewerIsAdmin) {
             if (viewer.getBranchId() == null) {
-                throw new ForbiddenException("You are not assigned to a branch");
+                throw new ForbiddenException(ErrorCode.NO_BRANCH_ASSIGNED, "You are not assigned to a branch");
             }
             if (branchId != null && !branchId.equals(viewer.getBranchId())) {
-                throw new ForbiddenException("You can only list members of your own branch");
+                throw new ForbiddenException(ErrorCode.OTHER_BRANCH_NOT_ALLOWED, "You can only list members of your own branch");
             }
             branch = viewer.getBranchId();
         }
@@ -126,7 +133,7 @@ public class MemberMockService {
         return store.locked(() -> mapper.memberProfile(findMember(memberId)));
     }
 
-    /** Administrators change phone, address and occupation directly. */
+    /** Managers change phone, address and occupation directly. */
     public MemberProfileResponse updateMemberContact(UUID memberId, MemberUpdateRequest request, String actingStaffId) {
         return store.locked(() -> {
             MemberRecord member = findMember(memberId);
@@ -151,12 +158,12 @@ public class MemberMockService {
         boolean taken = store.getMembers().values().stream()
                 .anyMatch(other -> !other.getId().equals(ignoredMemberId) && other.getPhoneNumber().equals(phoneNumber));
         if (taken) {
-            throw new ConflictException("A member with this phone number already exists.");
+            throw new ConflictException(ErrorCode.MEMBER_PHONE_TAKEN, "A member with this phone number already exists.");
         }
     }
 
     private MemberRecord findMember(UUID memberId) {
-        return store.findMember(memberId).orElseThrow(() -> new ResourceNotFoundException("Member not found"));
+        return store.findMember(memberId).orElseThrow(() -> new ResourceNotFoundException(ErrorCode.MEMBER_NOT_FOUND, "Member not found"));
     }
 
     private boolean matches(MemberRecord member, String needle) {
@@ -189,6 +196,6 @@ public class MemberMockService {
         } catch (IllegalArgumentException | NullPointerException e) {
             // Falls through to the same message as any other unusable value.
         }
-        throw new BadRequestException("Account type must be SAVINGS or CURRENT");
+        throw new BadRequestException(ErrorCode.INVALID_ACCOUNT_TYPE, "Account type must be SAVINGS or CURRENT");
     }
 }

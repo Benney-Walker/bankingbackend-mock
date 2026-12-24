@@ -1,7 +1,7 @@
 package com.bynexlabs.bankingbackendmock.DTO.staff;
 
-import com.bynexlabs.bankingbackendmock.enums.Roles;
-import com.bynexlabs.bankingbackendmock.enums.StaffStatus;
+import com.bynexlabs.bankingbackendmock.constant.Roles;
+import com.bynexlabs.bankingbackendmock.constant.StaffStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

@@ -1,7 +1,7 @@
 package com.bynexlabs.bankingbackendmock.DTO.location;
 
-import com.bynexlabs.bankingbackendmock.enums.TransactionStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionType;
+import com.bynexlabs.bankingbackendmock.constant.TransactionStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionType;
 
 import java.math.BigDecimal;
 import java.util.UUID;

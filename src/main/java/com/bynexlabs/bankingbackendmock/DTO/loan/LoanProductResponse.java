@@ -1,13 +1,13 @@
 package com.bynexlabs.bankingbackendmock.DTO.loan;
 
-import com.bynexlabs.bankingbackendmock.enums.LoanFeeType;
+import com.bynexlabs.bankingbackendmock.constant.FeeType;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 
 public record LoanProductResponse(Integer id, String name, BigDecimal interestRatePercent, BigDecimal minAmount,
-                                  BigDecimal maxAmount, Integer maxTermMonths, LoanFeeType processingFeeType,
+                                  BigDecimal maxAmount, Integer maxTermMonths, FeeType processingFeeType,
                                   BigDecimal processingFeeValue, Integer guarantorsRequired, boolean active,
                                   LocalDateTime updatedAt, String updatedBy) {
 

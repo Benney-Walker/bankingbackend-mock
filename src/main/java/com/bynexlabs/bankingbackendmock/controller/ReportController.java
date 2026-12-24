@@ -3,7 +3,7 @@ package com.bynexlabs.bankingbackendmock.controller;
 import com.bynexlabs.bankingbackendmock.DTO.report.CollectorCollectionsReport;
 import com.bynexlabs.bankingbackendmock.DTO.report.LoanPortfolioReport;
 import com.bynexlabs.bankingbackendmock.DTO.report.TransactionReport;
-import com.bynexlabs.bankingbackendmock.enums.Roles;
+import com.bynexlabs.bankingbackendmock.constant.Roles;
 import com.bynexlabs.bankingbackendmock.security.AuthenticatedStaffProvider;
 import com.bynexlabs.bankingbackendmock.service.ReportMockService;
 import com.bynexlabs.bankingbackendmock.util.MinimalPdfWriter;
@@ -24,7 +24,7 @@ import java.util.UUID;
 
 /** The office reports as JSON, and the same figures as a PDF on the /pdf paths. */
 @RestController
-@RequestMapping("/api/report")
+@RequestMapping("/api/v1/reports")
 @RequiredArgsConstructor
 public class ReportController {
 
@@ -32,14 +32,14 @@ public class ReportController {
     private final ReportMockService reportService;
     private final Clock clock;
 
-    @GetMapping("/v1/transactions")
+    @GetMapping("/transactions")
     public TransactionReport transactions(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                           @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                                           @RequestParam(required = false) UUID branchId) {
-        return reportService.transactions(from, to, branchId, staffProvider.getStaff(), isAdmin());
+        return reportService.transactions(from, to, branchId, staffProvider.getStaff(), isManager());
     }
 
-    @GetMapping("/v1/transactions/pdf")
+    @GetMapping("/transactions/pdf")
     public ResponseEntity<byte[]> transactionsPdf(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                                   @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                                                   @RequestParam(required = false) UUID branchId) {
@@ -48,15 +48,15 @@ public class ReportController {
                 "transactions-" + from + "-" + to);
     }
 
-    @GetMapping("/v1/collector-collections")
+    @GetMapping("/collector-collections")
     public CollectorCollectionsReport collectorCollections(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) UUID branchId) {
-        return reportService.collectorCollections(from, to, branchId, staffProvider.getStaff(), isAdmin());
+        return reportService.collectorCollections(from, to, branchId, staffProvider.getStaff(), isManager());
     }
 
-    @GetMapping("/v1/collector-collections/pdf")
+    @GetMapping("/collector-collections/pdf")
     public ResponseEntity<byte[]> collectorCollectionsPdf(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
@@ -66,20 +66,20 @@ public class ReportController {
                 "collector-collections-" + from + "-" + to);
     }
 
-    @GetMapping("/v1/loan-portfolio")
+    @GetMapping("/loan-portfolio")
     public LoanPortfolioReport loanPortfolio(@RequestParam(required = false) UUID branchId) {
-        return reportService.loanPortfolio(branchId, staffProvider.getStaff(), isAdmin());
+        return reportService.loanPortfolio(branchId, staffProvider.getStaff(), isManager());
     }
 
-    @GetMapping("/v1/loan-portfolio/pdf")
+    @GetMapping("/loan-portfolio/pdf")
     public ResponseEntity<byte[]> loanPortfolioPdf(@RequestParam(required = false) UUID branchId) {
         LoanPortfolioReport report = loanPortfolio(branchId);
         return pdf(MinimalPdfWriter.write("Loan portfolio", reportService.portfolioLines(report)),
                 "loan-portfolio-" + LocalDate.now(clock));
     }
 
-    private boolean isAdmin() {
-        return staffProvider.hasRole(Roles.ADMINISTRATOR);
+    private boolean isManager() {
+        return staffProvider.hasRole(Roles.MANAGER);
     }
 
     private static ResponseEntity<byte[]> pdf(byte[] file, String name) {

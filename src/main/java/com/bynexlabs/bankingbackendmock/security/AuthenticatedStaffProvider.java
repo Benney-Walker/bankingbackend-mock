@@ -1,6 +1,7 @@
 package com.bynexlabs.bankingbackendmock.security;
 
-import com.bynexlabs.bankingbackendmock.enums.Roles;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.Roles;
 import com.bynexlabs.bankingbackendmock.exception.UnauthorizedException;
 import com.bynexlabs.bankingbackendmock.store.MockDataStore;
 import com.bynexlabs.bankingbackendmock.store.StaffRecord;
@@ -19,7 +20,7 @@ public class AuthenticatedStaffProvider {
     public String getStaffId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || authentication.getName() == null) {
-            throw new UnauthorizedException("Authentication required");
+            throw new UnauthorizedException(ErrorCode.AUTHENTICATION_REQUIRED, "Authentication required");
         }
         return authentication.getName();
     }
@@ -27,7 +28,7 @@ public class AuthenticatedStaffProvider {
     public StaffRecord getStaff() {
         String staffId = getStaffId();
         return store.locked(() -> store.findStaff(staffId))
-                .orElseThrow(() -> new UnauthorizedException("Staff account not found or inactive"));
+                .orElseThrow(() -> new UnauthorizedException(ErrorCode.STAFF_NOT_FOUND_OR_INACTIVE, "Staff account not found or inactive"));
     }
 
     public boolean hasRole(Roles role) {

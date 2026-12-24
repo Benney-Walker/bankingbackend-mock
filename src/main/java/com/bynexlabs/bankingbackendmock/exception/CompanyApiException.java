@@ -1,14 +1,22 @@
 package com.bynexlabs.bankingbackendmock.exception;
 
+import com.bynexlabs.bankingbackendmock.constant.CompanyErrorCode;
+import lombok.Getter;
 import org.springframework.http.HttpStatus;
 
 /**
- * An error from the fake company backend, which always names a code (e.g. INVALID_SETUP_CODE),
- * as "Company Backend doc" 3.3 and 3.8 describe. Same body shape as every other error.
+ * An error from the fake company backend. It names one of that backend's codes, so it isn't an
+ * ApiException, whose codes are bankingbackend's. Same body shape as every other error.
  */
-public class CompanyApiException extends ApiException {
+@Getter
+public class CompanyApiException extends RuntimeException {
 
-    public CompanyApiException(HttpStatus status, String message, String code) {
-        super(status, message, code);
+    private final HttpStatus status;
+    private final CompanyErrorCode code;
+
+    public CompanyApiException(HttpStatus status, CompanyErrorCode code, String message) {
+        super(message);
+        this.status = status;
+        this.code = code;
     }
 }

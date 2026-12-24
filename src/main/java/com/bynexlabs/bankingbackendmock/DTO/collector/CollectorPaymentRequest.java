@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.DTO.collector;
 
-import com.bynexlabs.bankingbackendmock.enums.CollectorPaymentType;
+import com.bynexlabs.bankingbackendmock.constant.CollectorPaymentType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;

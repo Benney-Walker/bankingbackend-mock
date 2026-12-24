@@ -1,12 +1,14 @@
 package com.bynexlabs.bankingbackendmock.service;
 
+import com.bynexlabs.bankingbackendmock.DTO.CreationResult;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorPaymentResponse;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorSubmissionResponse;
 import com.bynexlabs.bankingbackendmock.DTO.common.PageResponse;
-import com.bynexlabs.bankingbackendmock.enums.CollectorSubmissionStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionChannel;
-import com.bynexlabs.bankingbackendmock.enums.TransactionStatus;
-import com.bynexlabs.bankingbackendmock.enums.TransactionType;
+import com.bynexlabs.bankingbackendmock.constant.CollectorSubmissionStatus;
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
+import com.bynexlabs.bankingbackendmock.constant.TransactionChannel;
+import com.bynexlabs.bankingbackendmock.constant.TransactionStatus;
+import com.bynexlabs.bankingbackendmock.constant.TransactionType;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 import com.bynexlabs.bankingbackendmock.exception.ConflictException;
 import com.bynexlabs.bankingbackendmock.exception.ForbiddenException;
@@ -33,7 +35,7 @@ import java.util.UUID;
 
 /**
  * The collector's daily submission (owner decisions 2026-11-15 and 2026-11-23): submitting closes
- * the day and covers every payment not yet handed in; the branch's agent or an administrator
+ * the day and covers every payment not yet handed in; the branch's agent or a manager
  * approves with the cash counted; a shortage can't be approved; approval signs the collector out
  * until tomorrow.
  */
@@ -49,15 +51,15 @@ public class CollectorSubmissionMockService {
     private final Clock clock;
 
     /** Closes the collector's day. Submitting again while waiting returns the same submission. */
-    public CollectorSubmissionResponse submit(StaffRecord collector) {
+    public CreationResult<CollectorSubmissionResponse> submit(StaffRecord collector) {
         return store.locked(() -> {
             Optional<SubmissionRecord> open = openSubmission(collector.getStaffId());
             if (open.isPresent()) {
-                return mapper.submission(open.get(), null);
+                return CreationResult.repeated(mapper.submission(open.get(), null));
             }
             LocalDateTime now = LocalDateTime.now(clock);
             if (closedOn(collector.getStaffId(), now.toLocalDate())) {
-                throw new ConflictException("Your collections for today have already been approved");
+                throw new ConflictException(ErrorCode.COLLECTIONS_ALREADY_APPROVED, "Your collections for today have already been approved");
             }
             List<TransactionRecord> payments = unsubmittedPayments(collector.getStaffId());
             SubmissionRecord submission = SubmissionRecord.builder()
@@ -73,8 +75,18 @@ public class CollectorSubmissionMockService {
                     .build();
             store.getSubmissions().add(submission);
             payments.forEach(payment -> payment.setSubmissionId(submission.getId()));
-            return mapper.submission(submission, null);
+            return CreationResult.created(mapper.submission(submission, null));
         });
+    }
+
+    /** GET /api/v1/collectors/me/submissions/{submissionId}: the collector's own, with its payments. */
+    public CollectorSubmissionResponse ownSubmission(UUID submissionId, StaffRecord collector) {
+        return store.locked(() -> store.getSubmissions().stream()
+                .filter(submission -> submission.getId().equals(submissionId))
+                .filter(submission -> submission.getCollectorStaffId().equals(collector.getStaffId()))
+                .findFirst()
+                .map(submission -> mapper.submission(submission, paymentsOf(submission)))
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.SUBMISSION_NOT_FOUND, "Submission not found")));
     }
 
     /** The collector's own submissions, newest first. */
@@ -87,7 +99,7 @@ public class CollectorSubmissionMockService {
                 .toList(), page, size));
     }
 
-    /** Office list: administrators see every branch, agents their own. Newest first. */
+    /** Office list: managers see every branch, agents their own. Newest first. */
     public PageResponse<CollectorSubmissionResponse> list(CollectorSubmissionStatus status, int page, int size,
                                                           StaffRecord viewer, boolean viewerIsAdmin) {
         RequestChecks.requireValidPage(page, size);
@@ -118,12 +130,12 @@ public class CollectorSubmissionMockService {
                 if (submission.getCountedAmount().compareTo(counted) == 0) {
                     return mapper.submission(submission, paymentsOf(submission));
                 }
-                throw new ConflictException("This submission was already approved with GHS "
+                throw new ConflictException(ErrorCode.SUBMISSION_ALREADY_APPROVED, "This submission was already approved with GHS "
                         + Money.ghs(submission.getCountedAmount()) + " counted");
             }
             BigDecimal expected = submission.getExpectedAmount();
             if (counted.compareTo(expected) < 0) {
-                throw new ConflictException("The cash counted is GHS " + Money.ghs(expected.subtract(counted))
+                throw new ConflictException(ErrorCode.CASH_COUNT_SHORT, "The cash counted is GHS " + Money.ghs(expected.subtract(counted))
                         + " short of the expected GHS " + Money.ghs(expected)
                         + ". The collector must hand in the full amount before this can be approved");
             }
@@ -145,11 +157,11 @@ public class CollectorSubmissionMockService {
     /** Called before a payment is recorded: refused once the day is closed. Inside the store's lock. */
     public void requireCanRecord(StaffRecord collector) {
         if (openSubmission(collector.getStaffId()).isPresent()) {
-            throw new ConflictException("You've submitted your collections for the day. "
+            throw new ConflictException(ErrorCode.COLLECTIONS_SUBMITTED, "You've submitted your collections for the day. "
                     + "No more payments can be recorded until they're approved");
         }
         if (closedOn(collector.getStaffId(), LocalDate.now(clock))) {
-            throw new ConflictException("Your collections for today have been approved. You can record again tomorrow");
+            throw new ConflictException(ErrorCode.COLLECTIONS_APPROVED_RECORD_TOMORROW, "Your collections for today have been approved. You can record again tomorrow");
         }
     }
 
@@ -160,7 +172,7 @@ public class CollectorSubmissionMockService {
                 .max(Comparator.comparing(SubmissionRecord::getSubmittedAt))
                 .filter(last -> !createdAt.isAfter(last.getSubmittedAt()))
                 .ifPresent(last -> {
-                    throw new ConflictException("This payment was recorded before your submission of "
+                    throw new ConflictException(ErrorCode.PAYMENT_BEFORE_SUBMISSION, "This payment was recorded before your submission of "
                             + last.getSubmittedAt().format(DATE_TIME) + " and can't be added to it now. See the office");
                 });
     }
@@ -228,21 +240,21 @@ public class CollectorSubmissionMockService {
         return store.getSubmissions().stream()
                 .filter(submission -> submission.getId().equals(submissionId))
                 .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Submission not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.SUBMISSION_NOT_FOUND, "Submission not found"));
     }
 
     private static void requireReviewerBranch(SubmissionRecord submission, StaffRecord reviewer, boolean reviewerIsAdmin) {
         if (!reviewerIsAdmin && !submission.getBranchId().equals(reviewer.getBranchId())) {
-            throw new ForbiddenException("This submission is from another branch");
+            throw new ForbiddenException(ErrorCode.SUBMISSION_NOT_IN_YOUR_BRANCH, "This submission is from another branch");
         }
     }
 
     private static BigDecimal requireValidCounted(BigDecimal counted) {
         if (counted == null) {
-            throw new BadRequestException("countedAmount is required");
+            throw new BadRequestException(ErrorCode.COUNTED_AMOUNT_REQUIRED, "countedAmount is required");
         }
         if (counted.signum() < 0) {
-            throw new BadRequestException("countedAmount can't be negative");
+            throw new BadRequestException(ErrorCode.COUNTED_AMOUNT_NEGATIVE, "countedAmount can't be negative");
         }
         return counted;
     }

@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.DTO.loan;
 
-import com.bynexlabs.bankingbackendmock.enums.LoanFeeType;
+import com.bynexlabs.bankingbackendmock.constant.FeeType;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
@@ -50,7 +50,7 @@ public class LoanProductRequest {
     private Integer maxTermMonths;
 
     @NotNull(message = "Processing fee type is required (FLAT or PERCENTAGE)")
-    private LoanFeeType processingFeeType;
+    private FeeType processingFeeType;
 
     @NotNull(message = "Processing fee value is required (0 for none)")
     @PositiveOrZero(message = "Processing fee can't be negative")

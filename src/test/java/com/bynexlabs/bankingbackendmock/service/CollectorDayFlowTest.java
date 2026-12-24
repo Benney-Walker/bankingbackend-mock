@@ -1,5 +1,6 @@
 package com.bynexlabs.bankingbackendmock.service;
 
+import com.bynexlabs.bankingbackendmock.DTO.CreationResult;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorDaySummary;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorMemberAccount;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorPaymentRequest;
@@ -7,11 +8,11 @@ import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorPaymentResponse;
 import com.bynexlabs.bankingbackendmock.DTO.collector.CollectorSubmissionResponse;
 import com.bynexlabs.bankingbackendmock.DTO.location.LocationBatchRequest;
 import com.bynexlabs.bankingbackendmock.DTO.location.LocationPointRequest;
-import com.bynexlabs.bankingbackendmock.enums.AccountType;
-import com.bynexlabs.bankingbackendmock.enums.CollectorPaymentType;
-import com.bynexlabs.bankingbackendmock.enums.CollectorSubmissionStatus;
-import com.bynexlabs.bankingbackendmock.enums.LocationTrigger;
-import com.bynexlabs.bankingbackendmock.enums.TransactionStatus;
+import com.bynexlabs.bankingbackendmock.constant.AccountType;
+import com.bynexlabs.bankingbackendmock.constant.CollectorPaymentType;
+import com.bynexlabs.bankingbackendmock.constant.CollectorSubmissionStatus;
+import com.bynexlabs.bankingbackendmock.constant.LocationTrigger;
+import com.bynexlabs.bankingbackendmock.constant.TransactionStatus;
 import com.bynexlabs.bankingbackendmock.exception.ConflictException;
 import com.bynexlabs.bankingbackendmock.store.MockDataSeeder;
 import com.bynexlabs.bankingbackendmock.store.MockDataStore;
@@ -77,17 +78,23 @@ class CollectorDayFlowTest {
         CollectorPaymentRequest request = payment(key, firstSavingsAccount(), createdAt);
         int paymentsBefore = paymentService.daySummary(collector, null).count();
 
-        CollectorPaymentResponse first = paymentService.record(request, collector);
-        CollectorPaymentResponse replay = paymentService.record(request, collector);
+        CreationResult<CollectorPaymentResponse> first = paymentService.record(request, collector);
+        CreationResult<CollectorPaymentResponse> replay = paymentService.record(request, collector);
         CollectorDaySummary summary = paymentService.daySummary(collector, null);
-        CollectorSubmissionResponse submitted = submissionService.submit(collector);
-        CollectorSubmissionResponse approved = submissionService.approve(submitted.submissionId(),
-                submitted.expectedAmount(), agent, false);
+        CreationResult<CollectorSubmissionResponse> submitted = submissionService.submit(collector);
+        CreationResult<CollectorSubmissionResponse> submittedAgain = submissionService.submit(collector);
+        CollectorSubmissionResponse approved = submissionService.approve(submitted.body().submissionId(),
+                submitted.body().expectedAmount(), agent, false);
 
-        assertThat(first.status()).isEqualTo(TransactionStatus.COMPLETED);
-        assertThat(replay.transactionId()).isEqualTo(first.transactionId());
+        assertThat(first.newlyCreated()).isTrue();
+        assertThat(first.body().status()).isEqualTo(TransactionStatus.COMPLETED);
+        assertThat(replay.newlyCreated()).isFalse();
+        assertThat(replay.body().transactionId()).isEqualTo(first.body().transactionId());
         assertThat(summary.count()).isEqualTo(paymentsBefore + 1);
-        assertThat(submitted.status()).isEqualTo(CollectorSubmissionStatus.SUBMITTED);
+        assertThat(submitted.newlyCreated()).isTrue();
+        assertThat(submitted.body().status()).isEqualTo(CollectorSubmissionStatus.SUBMITTED);
+        assertThat(submittedAgain.newlyCreated()).isFalse();
+        assertThat(submittedAgain.body().submissionId()).isEqualTo(submitted.body().submissionId());
         assertThat(approved.status()).isEqualTo(CollectorSubmissionStatus.APPROVED);
         assertThat(submissionService.isClosedForToday(collector.getStaffId())).isTrue();
     }

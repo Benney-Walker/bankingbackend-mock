@@ -1,5 +1,6 @@
 package com.bynexlabs.bankingbackendmock.util;
 
+import com.bynexlabs.bankingbackendmock.constant.ErrorCode;
 import com.bynexlabs.bankingbackendmock.exception.BadRequestException;
 
 import java.time.LocalDate;
@@ -16,7 +17,7 @@ public final class Dates {
         try {
             return LocalDate.parse(dateOfBirth, DateTimeFormatter.ISO_DATE);
         } catch (DateTimeParseException | NullPointerException e) {
-            throw new BadRequestException("Invalid date of birth; expected yyyy-MM-dd");
+            throw new BadRequestException(ErrorCode.INVALID_DATE_OF_BIRTH, "Invalid date of birth; expected yyyy-MM-dd");
         }
     }
 }

@@ -1,6 +1,6 @@
 package com.bynexlabs.bankingbackendmock.DTO.report;
 
-import com.bynexlabs.bankingbackendmock.enums.TransactionType;
+import com.bynexlabs.bankingbackendmock.constant.TransactionType;
 
 import java.math.BigDecimal;
 

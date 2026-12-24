@@ -1,8 +1,8 @@
 package com.bynexlabs.bankingbackendmock.store;
 
-import com.bynexlabs.bankingbackendmock.enums.KycDocumentType;
-import com.bynexlabs.bankingbackendmock.enums.KycStatus;
-import com.bynexlabs.bankingbackendmock.enums.VerificationMethod;
+import com.bynexlabs.bankingbackendmock.constant.KycDocumentType;
+import com.bynexlabs.bankingbackendmock.constant.KycStatus;
+import com.bynexlabs.bankingbackendmock.constant.VerificationMethod;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
