@@ -1,0 +1,20 @@
+package com.bynexlabs.bankingbackendmock.DTO.auth;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+public class PasswordResetCodeConfirm {
+
+    @NotBlank(message = "Staff ID is required")
+    private String staffId;
+
+    @NotBlank(message = "Reset code is required")
+    @Pattern(regexp = "\\d{6}", message = "Reset code must be 6 digits")
+    private String code;
+}
