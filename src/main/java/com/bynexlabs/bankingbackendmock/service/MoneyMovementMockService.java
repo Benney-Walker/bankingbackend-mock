@@ -291,7 +291,7 @@ public class MoneyMovementMockService {
     }
 
     private static BigDecimal withdrawalFee(SettingsRecord settings, BigDecimal amount) {
-        if (!settings.isWithdrawalFeeEnabled()) {
+        if (!settings.chargesWithdrawalFee()) {
             return BigDecimal.ZERO;
         }
         if (settings.getWithdrawalFeeType() == FeeType.PERCENTAGE) {
@@ -305,7 +305,7 @@ public class MoneyMovementMockService {
         if (spendable.signum() <= 0) {
             return BigDecimal.ZERO;
         }
-        if (!settings.isWithdrawalFeeEnabled()) {
+        if (!settings.chargesWithdrawalFee()) {
             return spendable;
         }
         BigDecimal max = settings.getWithdrawalFeeType() == FeeType.FLAT

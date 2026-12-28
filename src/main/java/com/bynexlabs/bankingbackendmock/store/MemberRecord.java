@@ -28,6 +28,8 @@ public class MemberRecord {
     private MembershipStatus status;
     private String registeredByStaffId;
     private UUID branchId;
+    /** The optional key the registration was sent with (bankingbackend V53). */
+    private String idempotencyKey;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

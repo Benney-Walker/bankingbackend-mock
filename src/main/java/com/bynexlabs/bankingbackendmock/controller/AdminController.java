@@ -3,20 +3,18 @@ package com.bynexlabs.bankingbackendmock.controller;
 import com.bynexlabs.bankingbackendmock.DTO.audit.AuditLogEntryResponse;
 import com.bynexlabs.bankingbackendmock.DTO.common.PageResponse;
 import com.bynexlabs.bankingbackendmock.DTO.ledger.TrialBalanceResponse;
-import com.bynexlabs.bankingbackendmock.DTO.member.KycRecordResponse;
-import com.bynexlabs.bankingbackendmock.DTO.member.KycStatusRequest;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberProfileResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberUpdateProposalResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberUpdateRequest;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberUpdateStatusRequest;
+import com.bynexlabs.bankingbackendmock.DTO.settings.FinancialSettingsResponse;
+import com.bynexlabs.bankingbackendmock.DTO.settings.FinancialSettingsUpdateRequest;
 import com.bynexlabs.bankingbackendmock.constant.ApplicationStatus;
 import com.bynexlabs.bankingbackendmock.constant.AuditAction;
 import com.bynexlabs.bankingbackendmock.constant.AuditTargetType;
-import com.bynexlabs.bankingbackendmock.constant.KycStatus;
-import com.bynexlabs.bankingbackendmock.constant.Roles;
 import com.bynexlabs.bankingbackendmock.security.AuthenticatedStaffProvider;
 import com.bynexlabs.bankingbackendmock.service.AuditMockService;
-import com.bynexlabs.bankingbackendmock.service.KycMockService;
+import com.bynexlabs.bankingbackendmock.service.FinancialSettingsMockService;
 import com.bynexlabs.bankingbackendmock.service.LedgerMockService;
 import com.bynexlabs.bankingbackendmock.service.MemberMockService;
 import com.bynexlabs.bankingbackendmock.service.MemberUpdateMockService;
@@ -36,7 +34,11 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Manager-only endpoints (the URL rules in SecurityConfig), as bankingbackend's AdminController. */
+/**
+ * bankingbackend's AdminController: manager-only endpoints (SecurityConfig) for member changes and
+ * their review, the audit log, the general ledger and changing the financial settings. Reading the
+ * settings is open to agents too.
+ */
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/api/v1")
@@ -44,7 +46,7 @@ public class AdminController {
 
     private final MemberMockService memberService;
     private final MemberUpdateMockService memberUpdateService;
-    private final KycMockService kycService;
+    private final FinancialSettingsMockService financialSettingsService;
     private final AuditMockService auditService;
     private final LedgerMockService ledgerService;
     private final AuthenticatedStaffProvider staffProvider;
@@ -80,29 +82,6 @@ public class AdminController {
         return memberService.updateMemberContact(memberId, request, staffProvider.getStaffId());
     }
 
-    /** Manual KYC review: VERIFIED activates the member and accounts; REJECTED needs a reason. */
-    @PatchMapping("/members/{memberId}/kyc/status")
-    public KycRecordResponse reviewKyc(@PathVariable UUID memberId, @Valid @RequestBody KycStatusRequest request) {
-        StaffRecord manager = staffProvider.getStaff();
-        if (KycStatus.valueOf(request.getStatus()) == KycStatus.REJECTED) {
-            return kycService.reject(memberId, request.getReason(), manager);
-        }
-        return kycService.approve(memberId, manager);
-    }
-
-    @GetMapping("/kyc-reviews")
-    public PageResponse<KycRecordResponse> listKycReviews(@RequestParam(required = false) String status,
-                                                          @RequestParam(defaultValue = "0") int page,
-                                                          @RequestParam(defaultValue = "20") int size) {
-        return kycService.listForReview(status, page, size, staffProvider.getStaffId(),
-                staffProvider.hasRole(Roles.MANAGER));
-    }
-
-    @GetMapping("/members/{memberId}/kyc")
-    public KycRecordResponse getKycRecord(@PathVariable UUID memberId) {
-        return kycService.getKycRecord(memberId, staffProvider.getStaffId(), staffProvider.hasRole(Roles.MANAGER));
-    }
-
     /** Newest first; every filter optional; from and to are instants, to exclusive. */
     @GetMapping("/audit-log-entries")
     public PageResponse<AuditLogEntryResponse> auditLog(
@@ -115,6 +94,19 @@ public class AdminController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return auditService.search(from, to, actorStaffId, action, targetType, targetId, page, size);
+    }
+
+    /** The current fees and limits, with the version a change must send back. Managers and agents. */
+    @GetMapping("/financial-settings")
+    public FinancialSettingsResponse financialSettings() {
+        return financialSettingsService.getSettings();
+    }
+
+    /** Replaces every setting; managers only. A stale version is 409 SETTINGS_CHANGED. */
+    @PutMapping("/financial-settings")
+    public FinancialSettingsResponse updateFinancialSettings(
+            @Valid @RequestBody FinancialSettingsUpdateRequest request) {
+        return financialSettingsService.updateSettings(request, staffProvider.getStaffId());
     }
 
     @GetMapping("/ledger/trial-balance")

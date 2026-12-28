@@ -31,7 +31,7 @@ import java.util.Optional;
 /**
  * POST /api/v1/provisioning/setup, as bankingbackend's ProvisioningService: the company backend
  * sets up the main branch and the first manager. Once a manager exists nothing is created and the
- * answer names that manager with alreadyProvisioned true. The seed always has a manager (900100),
+ * answer names that manager with alreadyProvisioned true. The seed always has a manager (PC900100),
  * so the mock gives that answer; the create path is kept so the contract stays the same.
  */
 @Service

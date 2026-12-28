@@ -28,6 +28,7 @@ import java.util.function.Supplier;
 @Component
 public class MockDataStore {
 
+    private static final String STAFF_ID_PREFIX = "PC";
     private static final long FIRST_STAFF_NUMBER = 900100;
     private static final long FIRST_ACCOUNT_COUNTER = 10000;
     private static final int ACCOUNT_SUFFIX_BOUND = 100000;
@@ -114,9 +115,9 @@ public class MockDataStore {
         accountSuffixRandom = new Random(ACCOUNT_SUFFIX_SEED);
     }
 
-    /** Next staff ID from the shared counter (bankingbackend's IdGenerator starts at 900100). */
+    /** Next staff ID from the shared counter: "PC" and a number from 900100, as bankingbackend's IdGenerator. */
     public String nextStaffId() {
-        return String.valueOf(nextStaffNumber++);
+        return STAFF_ID_PREFIX + nextStaffNumber++;
     }
 
     /** bankingbackend's account-number format: a counter followed by a 5-digit suffix. */

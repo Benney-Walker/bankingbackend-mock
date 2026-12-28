@@ -6,6 +6,7 @@ import java.util.UUID;
 public record MockCompanyProperties(UUID creditUnionId,
                                     String setupCode,
                                     String backendBaseUrl,
+                                    String passwordResetUrl,
                                     String keyId,
                                     String signingPrivateKey,
                                     String signingPublicKey) {

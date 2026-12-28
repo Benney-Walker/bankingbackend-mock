@@ -29,6 +29,8 @@ public class LoanApplicationRecord {
     private ApplicationStatus status;
     private String rejectionReason;
     private String appliedByStaffId;
+    /** The optional key the application was sent with (bankingbackend V53). */
+    private String idempotencyKey;
     private String reviewedByStaffId;
     private LocalDateTime createdAt;
     private LocalDateTime reviewedAt;

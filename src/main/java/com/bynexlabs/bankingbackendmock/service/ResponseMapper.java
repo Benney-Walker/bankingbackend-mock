@@ -95,11 +95,27 @@ public class ResponseMapper {
                 .residentialAddress(member.getResidentialAddress())
                 .occupation(member.getOccupation())
                 .membershipStatus(member.getStatus())
+                .branchId(member.getBranchId())
+                .branchName(store.branchName(member.getBranchId()))
                 .registeredByStaffId(member.getRegisteredByStaffId())
                 .createdAt(member.getCreatedAt())
                 .updatedAt(member.getUpdatedAt())
                 .accounts(accountSummaries(member.getId()))
                 .build();
+    }
+
+    /**
+     * What an agent sees of another branch's member (bankingbackend's limitedFrom): no date of
+     * birth, address, occupation or registered-by, and limitedView true.
+     */
+    public MemberProfileResponse limitedMemberProfile(MemberRecord member) {
+        MemberProfileResponse profile = memberProfile(member);
+        profile.setDateOfBirth(null);
+        profile.setResidentialAddress(null);
+        profile.setOccupation(null);
+        profile.setRegisteredByStaffId(null);
+        profile.setLimitedView(true);
+        return profile;
     }
 
     public MemberSummaryResponse memberSummary(MemberRecord member, boolean showPhone) {

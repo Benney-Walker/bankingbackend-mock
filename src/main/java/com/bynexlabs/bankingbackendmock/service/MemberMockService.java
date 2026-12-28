@@ -1,5 +1,6 @@
 package com.bynexlabs.bankingbackendmock.service;
 
+import com.bynexlabs.bankingbackendmock.DTO.CreationResult;
 import com.bynexlabs.bankingbackendmock.DTO.common.PageResponse;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberDetails;
 import com.bynexlabs.bankingbackendmock.DTO.member.MemberProfileResponse;
@@ -34,6 +35,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -50,55 +52,94 @@ public class MemberMockService {
     private final AuditMockService auditService;
     private final Clock clock;
 
-    /** Returns the new member's ID; the controller wraps it as bankingbackend does. */
     /**
      * The answer has no accounts, as bankingbackend's: there a queue opens them after the commit.
-     * The mock opens them at once, so the next read of the member shows them.
+     * The mock opens them at once, so the next read of the member shows them. A resend of the
+     * optional idempotency key answers the first member (200), checked before anything else.
      */
-    public MemberProfileResponse registerNewMember(MemberDetails request, StaffRecord registeredBy) {
-        AccountType accountType = parseSelectedAccountType(request.getAccountType());
-        LocalDate dateOfBirth = Dates.parseDateOfBirth(request.getDob());
-        PhoneNumbers.requireLocalFormat(request.getPhoneNumber());
+    public CreationResult<MemberProfileResponse> registerNewMember(MemberDetails request, StaffRecord registeredBy) {
+        String idempotencyKey = RequestChecks.optionalKey(request.getIdempotencyKey());
         return store.locked(() -> {
-            store.findBranch(request.getBranchId())
-                    .orElseThrow(() -> new ConflictException(ErrorCode.BRANCH_NOT_FOUND, "Branch information cannot be found"));
-            requirePhoneFree(request.getPhoneNumber(), null);
-            LocalDateTime now = LocalDateTime.now(clock);
-            MemberRecord member = MemberRecord.builder()
-                    .id(UUID.randomUUID())
-                    .firstName(request.getFirstName())
-                    .middleName(request.getMiddleName())
-                    .lastName(request.getLastName())
-                    .dateOfBirth(dateOfBirth)
-                    .phoneNumber(request.getPhoneNumber())
-                    .residentialAddress(request.getResidentialAddress())
-                    .occupation(request.getOccupation())
-                    .status(MembershipStatus.PENDING)
-                    .registeredByStaffId(registeredBy.getStaffId())
-                    .branchId(request.getBranchId())
-                    .createdAt(now)
-                    .updatedAt(now)
-                    .build();
-            store.getMembers().put(member.getId(), member);
-            openInactiveAccount(member.getId(), AccountType.SHARES, now);
-            openInactiveAccount(member.getId(), accountType, now);
-            auditService.record(registeredBy.getStaffId(), AuditAction.MEMBER_REGISTERED, AuditTargetType.MEMBER,
-                    member.getId(), "Selected account " + accountType);
-            MemberProfileResponse profile = mapper.memberProfile(member);
-            profile.setAccounts(List.of());
-            return profile;
+            Optional<MemberRecord> earlier = registeredWith(idempotencyKey);
+            if (earlier.isPresent()) {
+                return CreationResult.repeated(replayedRegistration(earlier.get(), request));
+            }
+            return CreationResult.created(register(request, registeredBy, idempotencyKey));
         });
     }
 
-    /** By part of a name, part of a phone number or an exact account number, across every branch. */
-    public PageResponse<MemberSummaryResponse> searchMembers(String query, int page, int size, StaffRecord viewer,
-                                                             boolean viewerIsAdmin) {
+    private MemberProfileResponse register(MemberDetails request, StaffRecord registeredBy, String idempotencyKey) {
+        AccountType accountType = parseSelectedAccountType(request.getAccountType());
+        LocalDate dateOfBirth = Dates.parseDateOfBirth(request.getDob());
+        PhoneNumbers.requireLocalFormat(request.getPhoneNumber());
+        store.findBranch(request.getBranchId())
+                .orElseThrow(() -> new ConflictException(ErrorCode.BRANCH_NOT_FOUND, "Branch information cannot be found"));
+        requirePhoneFree(request.getPhoneNumber(), null);
+        LocalDateTime now = LocalDateTime.now(clock);
+        MemberRecord member = MemberRecord.builder()
+                .id(UUID.randomUUID())
+                .firstName(request.getFirstName())
+                .middleName(request.getMiddleName())
+                .lastName(request.getLastName())
+                .dateOfBirth(dateOfBirth)
+                .phoneNumber(request.getPhoneNumber())
+                .residentialAddress(request.getResidentialAddress())
+                .occupation(request.getOccupation())
+                .status(MembershipStatus.PENDING)
+                .registeredByStaffId(registeredBy.getStaffId())
+                .branchId(request.getBranchId())
+                .idempotencyKey(idempotencyKey)
+                .createdAt(now)
+                .updatedAt(now)
+                .build();
+        store.getMembers().put(member.getId(), member);
+        openInactiveAccount(member.getId(), AccountType.SHARES, now);
+        openInactiveAccount(member.getId(), accountType, now);
+        auditService.record(registeredBy.getStaffId(), AuditAction.MEMBER_REGISTERED, AuditTargetType.MEMBER,
+                member.getId(), "Selected account " + accountType);
+        MemberProfileResponse profile = mapper.memberProfile(member);
+        profile.setAccounts(List.of());
+        return profile;
+    }
+
+    private Optional<MemberRecord> registeredWith(String idempotencyKey) {
+        if (idempotencyKey == null) {
+            return Optional.empty();
+        }
+        return store.getMembers().values().stream()
+                .filter(member -> idempotencyKey.equals(member.getIdempotencyKey()))
+                .findFirst();
+    }
+
+    // The same key for another person is refused, as bankingbackend compares these four fields.
+    private MemberProfileResponse replayedRegistration(MemberRecord earlier, MemberDetails request) {
+        boolean sameRequest = earlier.getPhoneNumber().equals(request.getPhoneNumber())
+                && earlier.getFirstName().equals(request.getFirstName())
+                && earlier.getLastName().equals(request.getLastName())
+                && earlier.getBranchId() != null && earlier.getBranchId().equals(request.getBranchId());
+        if (!sameRequest) {
+            throw new ConflictException(ErrorCode.IDEMPOTENCY_KEY_REUSED,
+                    "This idempotency key was already used to register a different member");
+        }
+        return mapper.memberProfile(earlier);
+    }
+
+    /**
+     * By part of a name, part of a phone number or an exact account number: every branch, or one
+     * branch with branchId (agents only their own).
+     */
+    public PageResponse<MemberSummaryResponse> searchMembers(String query, UUID branchId, int page, int size,
+                                                             StaffRecord viewer, boolean viewerIsAdmin) {
         if (query == null || query.isBlank()) {
             throw new BadRequestException(ErrorCode.SEARCH_QUERY_REQUIRED, "Enter a name, phone number or account number to search");
+        }
+        if (branchId != null && !viewerIsAdmin) {
+            requireOwnBranch(branchId, viewer, "You can only search members of your own branch");
         }
         RequestChecks.requireValidPage(page, size);
         String needle = query.trim().toLowerCase(Locale.ENGLISH);
         return store.locked(() -> Paging.page(store.getMembers().values().stream()
+                .filter(member -> branchId == null || branchId.equals(member.getBranchId()))
                 .filter(member -> matches(member, needle))
                 .sorted(Comparator.comparing(MemberRecord::getLastName).thenComparing(MemberRecord::getFirstName))
                 .map(member -> mapper.memberSummary(member,
@@ -111,12 +152,7 @@ public class MemberMockService {
                                                            StaffRecord viewer, boolean viewerIsAdmin) {
         UUID branch = branchId;
         if (!viewerIsAdmin) {
-            if (viewer.getBranchId() == null) {
-                throw new ForbiddenException(ErrorCode.NO_BRANCH_ASSIGNED, "You are not assigned to a branch");
-            }
-            if (branchId != null && !branchId.equals(viewer.getBranchId())) {
-                throw new ForbiddenException(ErrorCode.OTHER_BRANCH_NOT_ALLOWED, "You can only list members of your own branch");
-            }
+            requireOwnBranch(branchId, viewer, "You can only list members of your own branch");
             branch = viewer.getBranchId();
         }
         RequestChecks.requireValidPage(page, size);
@@ -129,8 +165,22 @@ public class MemberMockService {
                 .toList(), page, size));
     }
 
-    public MemberProfileResponse getMemberProfile(UUID memberId) {
-        return store.locked(() -> mapper.memberProfile(findMember(memberId)));
+    /** Managers and the member's own branch see everything; other agents get the limited view. */
+    public MemberProfileResponse getMemberProfile(UUID memberId, StaffRecord viewer, boolean viewerIsAdmin) {
+        return store.locked(() -> {
+            MemberRecord member = findMember(memberId);
+            boolean ownBranch = viewer.getBranchId() != null && viewer.getBranchId().equals(member.getBranchId());
+            return viewerIsAdmin || ownBranch ? mapper.memberProfile(member) : mapper.limitedMemberProfile(member);
+        });
+    }
+
+    private static void requireOwnBranch(UUID branchId, StaffRecord viewer, String otherBranchMessage) {
+        if (viewer.getBranchId() == null) {
+            throw new ForbiddenException(ErrorCode.NO_BRANCH_ASSIGNED, "You are not assigned to a branch");
+        }
+        if (branchId != null && !branchId.equals(viewer.getBranchId())) {
+            throw new ForbiddenException(ErrorCode.OTHER_BRANCH_NOT_ALLOWED, otherBranchMessage);
+        }
     }
 
     /** Managers change phone, address and occupation directly. */

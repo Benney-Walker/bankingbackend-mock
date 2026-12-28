@@ -30,6 +30,13 @@ public class MemberProfileResponse {
     private String residentialAddress;
     private String occupation;
     private MembershipStatus membershipStatus;
+    // Null only for a member saved without one (none can be registered without a branch).
+    private UUID branchId;
+    private String branchName;
+    // True when an agent opens another branch's member (owner, 2026-12-28): only the name, phone,
+    // status, branch and accounts are filled in; date of birth, address, occupation and
+    // registered-by are null.
+    private boolean limitedView;
     // Staff ID of whoever registered the member; null for members registered before V20.
     private String registeredByStaffId;
     private LocalDateTime createdAt;

@@ -1,5 +1,6 @@
 package com.bynexlabs.bankingbackendmock.service;
 
+import com.bynexlabs.bankingbackendmock.DTO.CreationResult;
 import com.bynexlabs.bankingbackendmock.DTO.common.PageResponse;
 import com.bynexlabs.bankingbackendmock.DTO.loan.LoanApplicationRequest;
 import com.bynexlabs.bankingbackendmock.DTO.loan.LoanApplicationResponse;
@@ -114,41 +115,78 @@ public class LoanMockService {
         });
     }
 
-    public LoanApplicationResponse apply(LoanApplicationRequest request, StaffRecord staff) {
+    /**
+     * 201 for a new application; a resend of the optional idempotency key answers the first one
+     * (200), checked before the eligibility rules, as in bankingbackend.
+     */
+    public CreationResult<LoanApplicationResponse> apply(LoanApplicationRequest request, StaffRecord staff) {
         BigDecimal amount = RequestChecks.requireValidAmount(request.getAmount());
+        String idempotencyKey = RequestChecks.optionalKey(request.getIdempotencyKey());
         return store.locked(() -> {
-            LoanProductRecord product = findProduct(request.getProductId());
-            requireOffered(product);
-            requireWithinProduct(product, amount, request.getTermMonths());
-            MemberRecord member = store.findMember(request.getMemberId())
-                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.MEMBER_NOT_FOUND, "Member not found"));
-            requireEligible(member);
-            repaymentAccount(member);
-            boolean waiting = store.getLoanApplications().values().stream()
-                    .anyMatch(application -> application.getMemberId().equals(member.getId())
-                            && application.getStatus() == ApplicationStatus.PENDING);
-            if (waiting) {
-                throw new ConflictException(ErrorCode.LOAN_APPLICATION_PENDING, "This member already has a loan application waiting for review");
+            Optional<LoanApplicationRecord> earlier = appliedWith(idempotencyKey);
+            if (earlier.isPresent()) {
+                return CreationResult.repeated(replayedApplication(earlier.get(), request, amount));
             }
-            List<UUID> guarantors = requireGuarantors(request.getGuarantorMemberIds(), member, product);
-            LoanApplicationRecord application = LoanApplicationRecord.builder()
-                    .id(UUID.randomUUID())
-                    .memberId(member.getId())
-                    .productId(product.getId())
-                    .requestedAmount(amount)
-                    .termMonths(request.getTermMonths())
-                    .purpose(request.getPurpose() == null || request.getPurpose().isBlank() ? null : request.getPurpose().trim())
-                    .status(ApplicationStatus.PENDING)
-                    .appliedByStaffId(staff.getStaffId())
-                    .createdAt(LocalDateTime.now(clock))
-                    .guarantorMemberIds(new ArrayList<>(guarantors))
-                    .build();
-            store.getLoanApplications().put(application.getId(), application);
-            auditService.record(staff.getStaffId(), AuditAction.LOAN_APPLICATION_SUBMITTED,
-                    AuditTargetType.LOAN_APPLICATION, application.getId(), "GHS " + Money.ghs(amount) + " for "
-                            + request.getTermMonths() + " months (" + product.getName() + ")");
-            return mapper.loanApplication(application, true);
+            return CreationResult.created(newApplication(request, amount, idempotencyKey, staff));
         });
+    }
+
+    private LoanApplicationResponse newApplication(LoanApplicationRequest request, BigDecimal amount,
+                                                   String idempotencyKey, StaffRecord staff) {
+        LoanProductRecord product = findProduct(request.getProductId());
+        requireOffered(product);
+        requireWithinProduct(product, amount, request.getTermMonths());
+        MemberRecord member = store.findMember(request.getMemberId())
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.MEMBER_NOT_FOUND, "Member not found"));
+        requireEligible(member);
+        repaymentAccount(member);
+        boolean waiting = store.getLoanApplications().values().stream()
+                .anyMatch(application -> application.getMemberId().equals(member.getId())
+                        && application.getStatus() == ApplicationStatus.PENDING);
+        if (waiting) {
+            throw new ConflictException(ErrorCode.LOAN_APPLICATION_PENDING, "This member already has a loan application waiting for review");
+        }
+        List<UUID> guarantors = requireGuarantors(request.getGuarantorMemberIds(), member, product);
+        LoanApplicationRecord application = LoanApplicationRecord.builder()
+                .id(UUID.randomUUID())
+                .memberId(member.getId())
+                .productId(product.getId())
+                .requestedAmount(amount)
+                .termMonths(request.getTermMonths())
+                .purpose(request.getPurpose() == null || request.getPurpose().isBlank() ? null : request.getPurpose().trim())
+                .status(ApplicationStatus.PENDING)
+                .appliedByStaffId(staff.getStaffId())
+                .idempotencyKey(idempotencyKey)
+                .createdAt(LocalDateTime.now(clock))
+                .guarantorMemberIds(new ArrayList<>(guarantors))
+                .build();
+        store.getLoanApplications().put(application.getId(), application);
+        auditService.record(staff.getStaffId(), AuditAction.LOAN_APPLICATION_SUBMITTED,
+                AuditTargetType.LOAN_APPLICATION, application.getId(), "GHS " + Money.ghs(amount) + " for "
+                        + request.getTermMonths() + " months (" + product.getName() + ")");
+        return mapper.loanApplication(application, true);
+    }
+
+    private Optional<LoanApplicationRecord> appliedWith(String idempotencyKey) {
+        if (idempotencyKey == null) {
+            return Optional.empty();
+        }
+        return store.getLoanApplications().values().stream()
+                .filter(application -> idempotencyKey.equals(application.getIdempotencyKey()))
+                .findFirst();
+    }
+
+    private LoanApplicationResponse replayedApplication(LoanApplicationRecord earlier, LoanApplicationRequest request,
+                                                        BigDecimal amount) {
+        boolean sameRequest = earlier.getMemberId().equals(request.getMemberId())
+                && earlier.getProductId().equals(request.getProductId())
+                && earlier.getRequestedAmount().compareTo(amount) == 0
+                && earlier.getTermMonths().equals(request.getTermMonths());
+        if (!sameRequest) {
+            throw new ConflictException(ErrorCode.IDEMPOTENCY_KEY_REUSED,
+                    "This idempotency key was already used for a different loan application");
+        }
+        return mapper.loanApplication(earlier, true);
     }
 
     /** Newest first, optionally by status and member. */

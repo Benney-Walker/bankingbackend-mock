@@ -35,7 +35,7 @@ public class AuthMockService {
     private static final int LOCK_AFTER = 5;
     private static final String WRONG_CREDENTIALS = "Invalid ID or password";
     private static final String LOCKED_MESSAGE = "This account is locked after " + LOCK_AFTER
-            + " wrong passwords. Ask an administrator to unlock it";
+            + " wrong passwords. Ask a manager to unlock it";
 
     private final MockDataStore store;
     private final SessionMockService sessionService;
@@ -136,7 +136,7 @@ public class AuthMockService {
         }
         if (!collector.getRegisteredDeviceId().equals(device)) {
             throw new ForbiddenException(ErrorCode.OTHER_PHONE_REGISTERED, "This account is registered to another phone. "
-                    + "Ask your branch's agent or an administrator to release it");
+                    + "Ask your branch's agent or a manager to release it");
         }
     }
 

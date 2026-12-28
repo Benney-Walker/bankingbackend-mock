@@ -34,7 +34,6 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -97,68 +96,70 @@ public class KycMockService {
         });
     }
 
-    /** Activates the member and their accounts. */
-    public KycRecordResponse approve(UUID memberId, StaffRecord admin) {
+    /** Activates the member and their accounts. Managers any member, agents their own branch's. */
+    public KycRecordResponse approve(UUID memberId, StaffRecord reviewer, boolean reviewerIsManager) {
         return store.locked(() -> {
             MemberRecord member = store.findMember(memberId)
                     .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.MEMBER_NOT_FOUND, "Could not find membership record to update"));
+            requireOwnBranchUnlessManager(member, reviewer, reviewerIsManager);
             KycRecord record = reviewableRecord(memberId);
             LocalDateTime now = LocalDateTime.now(clock);
             record.setStatus(KycStatus.VERIFIED);
             record.setReason(null);
             record.setVerificationMethod(VerificationMethod.MANUAL);
-            record.setReviewedByStaffId(admin.getStaffId());
+            record.setReviewedByStaffId(reviewer.getStaffId());
             record.setVerifiedAt(now);
             member.setStatus(MembershipStatus.ACTIVE);
             member.setUpdatedAt(now);
             store.accountsOf(memberId).forEach(account -> account.setStatus(AccountStatus.ACTIVE));
-            auditService.record(admin.getStaffId(), AuditAction.KYC_APPROVED, AuditTargetType.MEMBER, memberId,
+            auditService.record(reviewer.getStaffId(), AuditAction.KYC_APPROVED, AuditTargetType.MEMBER, memberId,
                     "Member and accounts activated");
             return mapper.kyc(record);
         });
     }
 
     /** The member stays PENDING; the registering staff member can upload a clearer document. */
-    public KycRecordResponse reject(UUID memberId, String reason, StaffRecord admin) {
+    public KycRecordResponse reject(UUID memberId, String reason, StaffRecord reviewer, boolean reviewerIsManager) {
         if (reason == null || reason.isBlank()) {
             throw new BadRequestException(ErrorCode.REJECTION_REASON_REQUIRED, "A rejection reason is required");
         }
         return store.locked(() -> {
-            store.findMember(memberId)
+            MemberRecord member = store.findMember(memberId)
                     .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.MEMBER_NOT_FOUND, "Could not find membership record to update"));
+            requireOwnBranchUnlessManager(member, reviewer, reviewerIsManager);
             KycRecord record = reviewableRecord(memberId);
             record.setStatus(KycStatus.REJECTED);
             record.setReason(reason);
             record.setVerificationMethod(VerificationMethod.MANUAL);
-            record.setReviewedByStaffId(admin.getStaffId());
-            auditService.record(admin.getStaffId(), AuditAction.KYC_REJECTED, AuditTargetType.MEMBER, memberId,
+            record.setReviewedByStaffId(reviewer.getStaffId());
+            auditService.record(reviewer.getStaffId(), AuditAction.KYC_REJECTED, AuditTargetType.MEMBER, memberId,
                     "Reason: " + reason);
             return mapper.kyc(record);
         });
     }
 
-    /** Oldest first; status defaults to MANUAL_REVIEW. */
-    public PageResponse<KycRecordResponse> listForReview(String status, int page, int size, String viewerStaffId,
-                                                         boolean viewerIsAdmin) {
+    /** Oldest first; status defaults to MANUAL_REVIEW. Managers every branch, agents their own branch's members. */
+    public PageResponse<KycRecordResponse> listForReview(String status, int page, int size, StaffRecord viewer,
+                                                         boolean viewerIsManager) {
         KycStatus kycStatus = parseStatus(status);
         RequestChecks.requireValidPage(page, size);
         return store.locked(() -> Paging.page(store.getKycRecords().values().stream()
                 .filter(record -> record.getStatus() == kycStatus)
-                .filter(record -> viewerIsAdmin || viewerStaffId.equals(registeredBy(record)))
+                .filter(record -> viewerIsManager || isInBranchOf(memberOf(record), viewer))
                 .sorted(Comparator.comparing(KycRecord::getSubmittedAt))
                 .map(mapper::kyc)
                 .toList(), page, size));
     }
 
-    public KycRecordResponse getKycRecord(UUID memberId, String viewerStaffId, boolean viewerIsAdmin) {
-        return store.locked(() -> mapper.kyc(visibleRecord(memberId, viewerStaffId, viewerIsAdmin)));
+    public KycRecordResponse getKycRecord(UUID memberId, StaffRecord viewer, boolean viewerIsManager) {
+        return store.locked(() -> mapper.kyc(visibleRecord(memberId, viewer, viewerIsManager)));
     }
 
     /** The uploaded image, or a drawn placeholder for seeded records. Each view is audited. */
-    public KycDocument document(UUID memberId, String viewerStaffId, boolean viewerIsAdmin) {
+    public KycDocument document(UUID memberId, StaffRecord viewer, boolean viewerIsManager) {
         return store.locked(() -> {
-            KycRecord record = visibleRecord(memberId, viewerStaffId, viewerIsAdmin);
-            auditService.record(viewerStaffId, AuditAction.KYC_DOCUMENT_VIEWED, AuditTargetType.MEMBER, memberId, null);
+            KycRecord record = visibleRecord(memberId, viewer, viewerIsManager);
+            auditService.record(viewer.getStaffId(), AuditAction.KYC_DOCUMENT_VIEWED, AuditTargetType.MEMBER, memberId, null);
             if (record.getDocumentContent() != null) {
                 return new KycDocument(record.getDocumentContent(), record.getDocumentContentType());
             }
@@ -169,15 +170,25 @@ public class KycMockService {
         });
     }
 
-    private KycRecord visibleRecord(UUID memberId, String viewerStaffId, boolean viewerIsAdmin) {
+    private KycRecord visibleRecord(UUID memberId, StaffRecord viewer, boolean viewerIsManager) {
         KycRecord record = store.getKycRecords().get(memberId);
         if (record == null) {
             throw new ResourceNotFoundException(ErrorCode.KYC_RECORD_NOT_FOUND, "No KYC record for this member");
         }
-        if (!viewerIsAdmin && !Objects.equals(viewerStaffId, registeredBy(record))) {
-            throw new ForbiddenException(ErrorCode.KYC_RECORD_NOT_YOURS, "You can only view KYC records of members you registered");
-        }
+        requireOwnBranchUnlessManager(memberOf(record), viewer, viewerIsManager);
         return record;
+    }
+
+    // The same scope for the review list, records, images, approving and rejecting (owner, 2026-12-24).
+    private static void requireOwnBranchUnlessManager(MemberRecord member, StaffRecord staff, boolean isManager) {
+        if (!isManager && !isInBranchOf(member, staff)) {
+            throw new ForbiddenException(ErrorCode.MEMBER_NOT_IN_YOUR_BRANCH,
+                    "You can only review KYC for members of your own branch");
+        }
+    }
+
+    private static boolean isInBranchOf(MemberRecord member, StaffRecord staff) {
+        return member.getBranchId() != null && member.getBranchId().equals(staff.getBranchId());
     }
 
     private KycRecord reviewableRecord(UUID memberId) {
@@ -200,8 +211,8 @@ public class KycMockService {
         }
     }
 
-    private String registeredBy(KycRecord record) {
-        return store.getMembers().get(record.getMemberId()).getRegisteredByStaffId();
+    private MemberRecord memberOf(KycRecord record) {
+        return store.getMembers().get(record.getMemberId());
     }
 
     private static KycStatus parseStatus(String status) {

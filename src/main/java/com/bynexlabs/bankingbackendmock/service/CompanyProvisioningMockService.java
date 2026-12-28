@@ -114,7 +114,8 @@ public class CompanyProvisioningMockService {
                 return new DeviceStatusResponse(DeviceAccessStatus.SUSPENDED, null);
             }
             boolean changed = !Objects.equals(claims.get("creditUnionName"), properties.creditUnionName())
-                    || !Objects.equals(claims.get("backendBaseUrl"), company().backendBaseUrl());
+                    || !Objects.equals(claims.get("backendBaseUrl"), company().backendBaseUrl())
+                    || !Objects.equals(claims.get("passwordResetUrl"), passwordResetUrl());
             return new DeviceStatusResponse(DeviceAccessStatus.ACTIVE, changed ? signedConfig(tie) : null);
         });
     }
@@ -172,12 +173,22 @@ public class CompanyProvisioningMockService {
         payload.put("creditUnionId", company().creditUnionId().toString());
         payload.put("creditUnionName", properties.creditUnionName());
         payload.put("backendBaseUrl", company().backendBaseUrl());
+        // Left out when blank, as the company backend leaves it out for a credit union with no
+        // address yet; an optional claim, so configVersion stays 1.
+        if (passwordResetUrl() != null) {
+            payload.put("passwordResetUrl", passwordResetUrl());
+        }
         payload.put("configVersion", CONFIG_VERSION);
         payload.put("iat", clock.instant().getEpochSecond());
         String signingInput = Base64Url.encode(jsonMapper.writeValueAsString(header)) + "."
                 + Base64Url.encode(jsonMapper.writeValueAsString(payload));
         byte[] signature = signer.sign(signingInput.getBytes(StandardCharsets.US_ASCII));
         return signingInput + "." + Base64Url.encode(signature);
+    }
+
+    private String passwordResetUrl() {
+        String address = company().passwordResetUrl();
+        return address == null || address.isBlank() ? null : address;
     }
 
     // A config that wasn't signed with the mock's key, or isn't a version-1 Bynex config, is refused.

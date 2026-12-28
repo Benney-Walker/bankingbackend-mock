@@ -42,6 +42,14 @@ public final class RequestChecks {
         return key.trim();
     }
 
+    /**
+     * For requests where the key may be left out (member registration, loan applications): null
+     * when none was sent, otherwise the key checked as above.
+     */
+    public static String optionalKey(String key) {
+        return key == null || key.isBlank() ? null : requireValidKey(key);
+    }
+
     public static void requireValidPage(int page, int size) {
         if (page < 0 || size < 1 || size > Paging.MAX_PAGE_SIZE) {
             throw new BadRequestException(ErrorCode.PAGE_OUT_OF_RANGE,

@@ -50,16 +50,17 @@ public class MockDataSeeder {
 
     public static final UUID TARKWA_BRANCH_ID = fixedId("branch-tarkwa");
     public static final UUID TAKORADI_BRANCH_ID = fixedId("branch-takoradi");
-    public static final String ADMIN_ID = "900100";
-    public static final String TARKWA_AGENT_ID = "900101";
-    public static final String TARKWA_COLLECTOR_ID = "900102";
-    public static final String SPARE_COLLECTOR_ID = "900103";
-    public static final String TAKORADI_AGENT_ID = "900104";
-    public static final String TAKORADI_COLLECTOR_ID = "900105";
-    public static final String INACTIVE_COLLECTOR_ID = "900106";
+    public static final String ADMIN_ID = "PC900100";
+    public static final String TARKWA_AGENT_ID = "PC900101";
+    public static final String TARKWA_COLLECTOR_ID = "PC900102";
+    public static final String SPARE_COLLECTOR_ID = "PC900103";
+    public static final String TAKORADI_AGENT_ID = "PC900104";
+    public static final String TAKORADI_COLLECTOR_ID = "PC900105";
+    public static final String INACTIVE_COLLECTOR_ID = "PC900106";
 
     // bankingbackend stores staff names in capitals and a missing middle name as one space.
     private static final String NO_MIDDLE_NAME = " ";
+    private static final ZoneId ACCRA = ZoneId.of("Africa/Accra");
 
     private static final BigDecimal FIRST_DEPOSIT_SHARES = new BigDecimal("50.00");
     private static final BigDecimal WITHDRAWAL_FEE = new BigDecimal("2.00");
@@ -96,7 +97,7 @@ public class MockDataSeeder {
             keyCounter = 0;
             // Whole seconds, so seeded times read cleanly in the apps.
             LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
-            store.setSettings(defaultSettings());
+            store.setSettings(defaultSettings(now));
             seedBranches(now);
             seedStaff(now);
             seedMembers(now);
@@ -106,8 +107,8 @@ public class MockDataSeeder {
         });
     }
 
-    // bankingbackend's mock values (V31, V32, V46).
-    private static SettingsRecord defaultSettings() {
+    // bankingbackend's values before V54 emptied them, saved once by the seeded manager.
+    private static SettingsRecord defaultSettings(LocalDateTime now) {
         return SettingsRecord.builder()
                 .initialShareAmount(FIRST_DEPOSIT_SHARES)
                 .minFirstDeposit(new BigDecimal("100.00"))
@@ -117,6 +118,10 @@ public class MockDataSeeder {
                 .withdrawalFeeType(FeeType.FLAT)
                 .withdrawalFeeValue(WITHDRAWAL_FEE)
                 .loanMinMembershipMonths(3)
+                .version(1)
+                .updatedAt(now.minusYears(1).atZone(ACCRA).toInstant())
+                .updatedBy(ADMIN_ID)
+                .configured(true)
                 .build();
     }
 
@@ -583,7 +588,7 @@ public class MockDataSeeder {
 
     private void audit(String actor, AuditAction action, AuditTargetType targetType, Object targetId, String details,
                        LocalDateTime when) {
-        Instant occurredAt = when.atZone(ZoneId.of("Africa/Accra")).toInstant();
+        Instant occurredAt = when.atZone(ACCRA).toInstant();
         store.getAuditLog().add(AuditRecord.builder()
                 .id(store.nextAuditId())
                 .occurredAt(occurredAt)

@@ -61,11 +61,11 @@ public class LoanController {
         return loanService.updateProduct(productId, request, staffProvider.getStaffId());
     }
 
+    /** 201 for a new application; a resend of the optional idempotency key answers 200 with the first. */
     @PostMapping("/loan-applications")
     public ResponseEntity<LoanApplicationResponse> apply(@Valid @RequestBody LoanApplicationRequest request) {
-        LoanApplicationResponse application = loanService.apply(request, staffProvider.getStaff());
-        return CreationResult.created(application)
-                .toResponse("/api/v1/loan-applications/{applicationId}", application.id());
+        CreationResult<LoanApplicationResponse> application = loanService.apply(request, staffProvider.getStaff());
+        return application.toResponse("/api/v1/loan-applications/{applicationId}", application.body().id());
     }
 
     @GetMapping("/loan-applications")

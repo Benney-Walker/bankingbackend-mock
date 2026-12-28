@@ -4,7 +4,9 @@ import com.bynexlabs.bankingbackendmock.DTO.mock.MockInfoResponse;
 import com.bynexlabs.bankingbackendmock.DTO.mock.MockReleaseResponse;
 import com.bynexlabs.bankingbackendmock.DTO.mock.MockServiceStatusRequest;
 import com.bynexlabs.bankingbackendmock.DTO.servicestatus.ServiceStatusResponse;
+import com.bynexlabs.bankingbackendmock.DTO.settings.FinancialSettingsResponse;
 import com.bynexlabs.bankingbackendmock.service.CompanyProvisioningMockService;
+import com.bynexlabs.bankingbackendmock.service.FinancialSettingsMockService;
 import com.bynexlabs.bankingbackendmock.service.MockControlService;
 import com.bynexlabs.bankingbackendmock.service.ServiceStatusMockService;
 import jakarta.validation.Valid;
@@ -29,6 +31,7 @@ public class MockControlController {
     private final MockControlService controlService;
     private final ServiceStatusMockService serviceStatusService;
     private final CompanyProvisioningMockService provisioningService;
+    private final FinancialSettingsMockService financialSettingsService;
 
     @GetMapping("/info")
     public MockInfoResponse info() {
@@ -43,6 +46,12 @@ public class MockControlController {
     @PostMapping("/service-status")
     public ServiceStatusResponse serviceStatus(@Valid @RequestBody MockServiceStatusRequest request) {
         return new ServiceStatusResponse(serviceStatusService.setStatus(request.status(), request.reason()));
+    }
+
+    /** Empties the financial settings, as a new credit union starts, until a manager saves them. */
+    @PostMapping("/financial-settings/empty")
+    public FinancialSettingsResponse emptyFinancialSettings() {
+        return financialSettingsService.empty();
     }
 
     @PostMapping("/devices/{deviceId}/release")
